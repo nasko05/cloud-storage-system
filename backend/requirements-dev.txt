@@ -1,6 +1,6 @@
 -r requirements.txt
 pytest==9.1.1
-pytest-cov==6.0.0
+pytest-cov==7.1.0
 ruff==0.15.20
 mypy==1.14.0
 # Software authenticator used by tests/test_webauthn.py to drive real WebAuthn
