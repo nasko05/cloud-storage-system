@@ -86,6 +86,7 @@ export class ListColumnsFactory {
       {
         field: 'name',
         headerName: 'Name',
+        display: 'flex',
         flex: 1.6,
         sortable: true,
         valueGetter: (_value, row) => (row.type === 'folder' ? row.folder.name : row.file.filename),
@@ -97,6 +98,7 @@ export class ListColumnsFactory {
       {
         field: 'extension',
         headerName: 'Extension',
+        display: 'flex',
         flex: 0.45,
         sortable: true,
         valueGetter: (_value, row) => (row.type === 'file' ? getExtension(row.file.filename) ?? '' : ''),
@@ -109,6 +111,7 @@ export class ListColumnsFactory {
       {
         field: 'size',
         headerName: 'Size',
+        display: 'flex',
         flex: 0.45,
         type: 'number',
         valueGetter: (_value, row) => (row.type === 'file' ? row.file.size : null),
@@ -121,6 +124,7 @@ export class ListColumnsFactory {
       {
         field: 'date',
         headerName: 'Date',
+        display: 'flex',
         width: 150,
         type: 'dateTime',
         valueGetter: (_value, row) => {
@@ -142,6 +146,7 @@ export class ListColumnsFactory {
       {
         field: 'actions',
         headerName: 'Actions',
+        display: 'flex',
         width: 160,
         sortable: false,
         filterable: false,
