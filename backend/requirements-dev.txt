@@ -1,8 +1,8 @@
 -r requirements.txt
-pytest==8.3.4
-pytest-cov==6.0.0
-ruff==0.8.4
+pytest==9.1.1
+pytest-cov==7.1.0
+ruff==0.15.20
 mypy==1.14.0
-# Software authenticator used by tests/test_webauthn.py to drive real WebAuthn
-# registration/assertion ceremonies.
-soft-webauthn==0.1.4
+# CBOR encoder for tests/soft_authenticator.py, the software authenticator that
+# drives real WebAuthn registration/assertion ceremonies in tests/test_webauthn.py.
+cbor2==6.3.0

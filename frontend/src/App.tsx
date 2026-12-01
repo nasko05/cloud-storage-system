@@ -129,7 +129,7 @@ function sortFoldersByName(values: DriveFolder[]): DriveFolder[] {
   );
 }
 
-function App(): JSX.Element {
+function App(): React.JSX.Element {
   // --- Public link route: /s/{token} (no auth required) ---
   const publicLinkMatch = window.location.pathname.match(/^\/s\/([a-f0-9-]+)$/i);
   if (publicLinkMatch) {
@@ -699,7 +699,7 @@ function App(): JSX.Element {
 
         return (
           <Box key={folder.folderId}>
-            <Stack direction="row" alignItems="center" spacing={0.5} sx={{ pl: 1 + depth * 2 }}>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', pl: 1 + depth * 2 }}>
               {hasKnownChildren ? (
                 <IconButton
                   size="small"
@@ -738,7 +738,7 @@ function App(): JSX.Element {
                   }
                 }}
               >
-                <Typography noWrap variant="body2" fontWeight={isCurrent ? 600 : 500}>
+                <Typography noWrap variant="body2" sx={{ fontWeight: isCurrent ? 600 : 500 }}>
                   {folder.name}
                 </Typography>
               </Button>
@@ -805,7 +805,7 @@ function App(): JSX.Element {
             flexShrink: 0
           }}
         >
-          <Stack direction="row" spacing={1.5} alignItems="center">
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
             <Box
               sx={{
                 width: 36,
@@ -822,7 +822,7 @@ function App(): JSX.Element {
             </Box>
             <Typography variant="h6">Personal Drive</Typography>
           </Stack>
-          <Stack direction="row" spacing={0.75} alignItems="center">
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
             {config.personalAreaUrl && (
               <Button
                 color="inherit"
@@ -886,7 +886,7 @@ function App(): JSX.Element {
                 </ListItemIcon>
                 <ListItemText
                   primary="My files"
-                  primaryTypographyProps={{ fontWeight: 600, variant: 'body2' }}
+                  slotProps={{ primary: { variant: 'body2', sx: { fontWeight: 600 } } }}
                 />
               </ListItemButton>
               <ListItemButton
@@ -904,7 +904,7 @@ function App(): JSX.Element {
                 </ListItemIcon>
                 <ListItemText
                   primary="Shared with me"
-                  primaryTypographyProps={{ fontWeight: 600, variant: 'body2' }}
+                  slotProps={{ primary: { variant: 'body2', sx: { fontWeight: 600 } } }}
                 />
               </ListItemButton>
             </List>
@@ -933,7 +933,7 @@ function App(): JSX.Element {
                     }
                   }}
                 >
-                  <Typography noWrap variant="body2" fontWeight={currentPath === '' ? 600 : 500}>
+                  <Typography noWrap variant="body2" sx={{ fontWeight: currentPath === '' ? 600 : 500 }}>
                     All files
                   </Typography>
                 </Button>
@@ -999,10 +999,8 @@ function App(): JSX.Element {
               >
                 <Stack
                   direction={{ xs: 'column', sm: 'row' }}
-                  justifyContent="space-between"
-                  alignItems={{ xs: 'flex-start', sm: 'center' }}
                   spacing={1.5}
-                  sx={{ mb: 2 }}
+                  sx={{ justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' }, mb: 2 }}
                 >
                   <Breadcrumbs
                     separator={<ChevronRightRoundedIcon sx={{ fontSize: 16, color: 'text.disabled' }} />}
@@ -1021,7 +1019,7 @@ function App(): JSX.Element {
                         My files
                       </Link>
                     ) : (
-                      <Typography fontWeight={600} fontSize="0.95rem">
+                      <Typography sx={{ fontWeight: 600, fontSize: '0.95rem' }}>
                         My files
                       </Typography>
                     )}
@@ -1032,7 +1030,7 @@ function App(): JSX.Element {
                         const target = segments.slice(0, index + 1).join('/');
                         const isLast = index === segments.length - 1;
                         return isLast ? (
-                          <Typography key={target} fontWeight={600} fontSize="0.95rem" noWrap>
+                          <Typography key={target} noWrap sx={{ fontWeight: 600, fontSize: '0.95rem' }}>
                             {segment}
                           </Typography>
                         ) : (
@@ -1050,7 +1048,7 @@ function App(): JSX.Element {
                         );
                       })}
                   </Breadcrumbs>
-                  <Stack direction="row" justifyContent="flex-end" alignItems="center" spacing={1}>
+                  <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', alignItems: 'center' }}>
                     {isUploading && (
                       <Button size="small" color="error" onClick={handleCancelUpload}>
                         Cancel upload
@@ -1171,7 +1169,7 @@ function App(): JSX.Element {
                     <CircularProgress />
                   </Box>
                 ) : sharedFiles.length === 0 ? (
-                  <Stack alignItems="center" spacing={1} sx={{ py: 8 }}>
+                  <Stack spacing={1} sx={{ alignItems: 'center', py: 8 }}>
                     <Box
                       sx={{
                         width: 64,
@@ -1184,7 +1182,7 @@ function App(): JSX.Element {
                     >
                       <FolderSharedRoundedIcon sx={{ fontSize: 32, color: 'primary.main' }} />
                     </Box>
-                    <Typography fontWeight={600}>Nothing shared yet</Typography>
+                    <Typography sx={{ fontWeight: 600 }}>Nothing shared yet</Typography>
                     <Typography variant="body2" color="text.secondary">
                       Files that others share with you will show up here.
                     </Typography>
@@ -1237,15 +1235,15 @@ function App(): JSX.Element {
                           </ListItemIcon>
                           <ListItemText
                             primary={
-                              <Stack component="span" direction="row" spacing={0.75} alignItems="center">
+                              <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
                                 <InsertDriveFileRoundedIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
-                                <Typography component="span" fontWeight={600} noWrap>
+                                <Typography component="span" noWrap sx={{ fontWeight: 600 }}>
                                   {sf.filename}
                                 </Typography>
                               </Stack>
                             }
                             secondary={
-                              <Stack component="span" direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
+                              <Stack component="span" direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
                                 <Typography component="span" variant="caption" color="text.secondary">
                                   From {sf.sharedByEmail}
                                 </Typography>

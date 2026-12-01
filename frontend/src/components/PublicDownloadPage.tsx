@@ -135,11 +135,11 @@ export function PublicDownloadPage({ token }: PublicDownloadPageProps): React.Re
     >
       <Container maxWidth="xs">
         <Paper elevation={3} sx={{ p: 4 }}>
-          <Stack spacing={3} alignItems="center">
+          <Stack spacing={3} sx={{ alignItems: 'center' }}>
             {/* Header / branding */}
-            <Stack direction="row" spacing={1} alignItems="center">
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
               <CloudDownloadRoundedIcon color="primary" />
-              <Typography variant="h6" fontWeight={600}>
+              <Typography variant="h6" sx={{ fontWeight: 600 }}>
                 Cloud Storage
               </Typography>
             </Stack>
@@ -159,8 +159,8 @@ export function PublicDownloadPage({ token }: PublicDownloadPageProps): React.Re
               <Box sx={{ overflow: 'hidden' }}>
                 <Typography
                   variant="subtitle1"
-                  fontWeight={600}
                   sx={{
+                    fontWeight: 600,
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
@@ -178,10 +178,9 @@ export function PublicDownloadPage({ token }: PublicDownloadPageProps): React.Re
             <Stack
               direction="row"
               spacing={3}
-              justifyContent="center"
-              sx={{ width: '100%' }}
+              sx={{ justifyContent: 'center', width: '100%' }}
             >
-              <Stack direction="row" spacing={0.5} alignItems="center">
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                 <DownloadRoundedIcon fontSize="small" color="action" />
                 <Typography variant="body2" color="text.secondary">
                   {info.downloadCount} download{info.downloadCount !== 1 ? 's' : ''}
@@ -197,7 +196,7 @@ export function PublicDownloadPage({ token }: PublicDownloadPageProps): React.Re
             {/* Password field if required */}
             {info.hasPassword && (
               <Stack spacing={1} sx={{ width: '100%' }}>
-                <Stack direction="row" spacing={1} alignItems="center">
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                   <LockRoundedIcon fontSize="small" color="warning" />
                   <Typography variant="body2" color="text.secondary">
                     This file is password protected

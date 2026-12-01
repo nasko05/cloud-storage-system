@@ -13,20 +13,20 @@
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.0",
     "@fontsource/inter": "^5.2.8",
-    "@mui/icons-material": "^5.16.14",
-    "@mui/material": "^5.16.14",
-    "@mui/x-data-grid": "^6.20.4",
+    "@mui/icons-material": "^9.6.0",
+    "@mui/material": "^9.6.0",
+    "@mui/x-data-grid": "^9.18.0",
     "@simplewebauthn/browser": "^13.3.0",
     "mammoth": "^1.12.0",
-    "pdfjs-dist": "^5.7.284",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^18.3.19",
-    "@types/react-dom": "^18.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "^5.7.3",
+    "typescript": "^6.0.3",
     "vite": "^6.0.0"
   }
 }

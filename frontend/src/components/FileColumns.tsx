@@ -86,10 +86,10 @@ export class ListColumnsFactory {
       {
         field: 'name',
         headerName: 'Name',
+        display: 'flex',
         flex: 1.6,
         sortable: true,
-        valueGetter: (params) =>
-          params.row.type === 'folder' ? params.row.folder.name : params.row.file.filename,
+        valueGetter: (_value, row) => (row.type === 'folder' ? row.folder.name : row.file.filename),
         renderCell: (params: GridRenderCellParams<DriveListRow>) =>
           params.row.type === 'folder'
             ? <FolderItem folder={params.row.folder} />
@@ -98,10 +98,10 @@ export class ListColumnsFactory {
       {
         field: 'extension',
         headerName: 'Extension',
+        display: 'flex',
         flex: 0.45,
         sortable: true,
-        valueGetter: (params) =>
-          params.row.type === 'file' ? getExtension(params.row.file.filename) ?? '' : '',
+        valueGetter: (_value, row) => (row.type === 'file' ? getExtension(row.file.filename) ?? '' : ''),
         sortComparator: listRowSortFoldersLast,
         renderCell: (params: GridRenderCellParams<DriveListRow>) =>
           params.row.type === 'file' && params.value
@@ -111,9 +111,10 @@ export class ListColumnsFactory {
       {
         field: 'size',
         headerName: 'Size',
+        display: 'flex',
         flex: 0.45,
         type: 'number',
-        valueGetter: (params) => (params.row.type === 'file' ? params.row.file.size : null),
+        valueGetter: (_value, row) => (row.type === 'file' ? row.file.size : null),
         sortComparator: listRowSortFoldersLast,
         renderCell: (params: GridRenderCellParams<DriveListRow>) =>
           params.row.type === 'file'
@@ -123,12 +124,12 @@ export class ListColumnsFactory {
       {
         field: 'date',
         headerName: 'Date',
+        display: 'flex',
         width: 150,
         type: 'dateTime',
-        valueGetter: (params) => {
-          if (params.row.type === 'file') return new Date(params.row.file.createdAt);
-          if (params.row.type === 'folder' && params.row.folder.createdAt)
-            return new Date(params.row.folder.createdAt);
+        valueGetter: (_value, row) => {
+          if (row.type === 'file') return new Date(row.file.createdAt);
+          if (row.type === 'folder' && row.folder.createdAt) return new Date(row.folder.createdAt);
           return null;
         },
         sortComparator: listRowSortFoldersLast,
@@ -145,6 +146,7 @@ export class ListColumnsFactory {
       {
         field: 'actions',
         headerName: 'Actions',
+        display: 'flex',
         width: 160,
         sortable: false,
         filterable: false,
@@ -155,7 +157,7 @@ export class ListColumnsFactory {
           if (params.row.type === 'folder') {
             const folder = params.row.folder;
             return (
-              <Stack direction="row" spacing={0.5} alignItems="center" justifyContent="flex-end">
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>
                 <Tooltip title="Download as ZIP">
                   <IconButton
                     size="small"

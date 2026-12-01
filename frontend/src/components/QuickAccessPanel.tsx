@@ -29,7 +29,7 @@ export function QuickAccessPanel({
       }}
     >
       <Box>
-        <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>
           Recent
         </Typography>
         <List dense disablePadding>
@@ -38,7 +38,7 @@ export function QuickAccessPanel({
               key={`recent-${record.fileId}`}
               disablePadding
               secondaryAction={
-                <Stack direction="row" spacing={0.5} alignItems="center">
+                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                   <Button size="small" onClick={() => onOpenFile(record)}>
                     Open
                   </Button>

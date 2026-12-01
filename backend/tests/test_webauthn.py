@@ -1,9 +1,10 @@
 """End-to-end passkey tests driven by a software authenticator.
 
-``soft_webauthn`` performs real attestation/assertion crypto, so these exercise
-the full ceremony through the four endpoints (not mocked verification). The two
-helpers below translate between the byte-shaped objects ``soft_webauthn`` speaks
-and the base64url JSON the browser (and our endpoints) exchange.
+``soft_authenticator`` performs real attestation/assertion crypto, so these
+exercise the full ceremony through the four endpoints (not mocked verification).
+The two helpers below translate between the byte-shaped objects
+``soft_authenticator`` speaks and the base64url JSON the browser (and our
+endpoints) exchange.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from __future__ import annotations
 import base64
 
 from conftest import auth_header, register_and_login
-from soft_webauthn import SoftWebauthnDevice
+from soft_authenticator import SoftWebauthnDevice
 
 from app.ratelimit import login_rate_limiter
 from app.security import create_signed_token
@@ -28,7 +29,7 @@ def _b64decode(value: str) -> bytes:
 
 
 def _options_to_device(options: dict) -> dict:
-    """Turn the endpoint's JSON options into the byte form soft_webauthn wants."""
+    """Turn the endpoint's JSON options into the byte form soft_authenticator wants."""
     pk = dict(options)
     pk["challenge"] = _b64decode(pk["challenge"])
     if "user" in pk:

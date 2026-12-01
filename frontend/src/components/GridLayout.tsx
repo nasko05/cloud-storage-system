@@ -85,7 +85,7 @@ export function GridLayout({
 
   if (loading) {
     return (
-      <Stack alignItems="center" justifyContent="center" sx={{ py: 6 }}>
+      <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 6 }}>
         <CircularProgress size={32} />
       </Stack>
     );
@@ -93,7 +93,7 @@ export function GridLayout({
 
   if (files.length === 0 && folders.length === 0) {
     return (
-      <Stack alignItems="center" justifyContent="center" spacing={1.25} sx={{ py: 10 }}>
+      <Stack spacing={1.25} sx={{ alignItems: 'center', justifyContent: 'center', py: 10 }}>
         <Box
           sx={{
             width: 64,
@@ -106,7 +106,7 @@ export function GridLayout({
         >
           <CloudUploadRoundedIcon sx={{ fontSize: 30, color: 'primary.main' }} />
         </Box>
-        <Typography fontWeight={600}>This folder is empty</Typography>
+        <Typography sx={{ fontWeight: 600 }}>This folder is empty</Typography>
         <Typography variant="body2" color="text.secondary">
           Drag files anywhere on the page, or use the Upload button.
         </Typography>
@@ -262,10 +262,10 @@ export function GridLayout({
             </Box>
             <Typography
               variant="body2"
-              fontWeight={600}
               noWrap
               title={folder.name}
               sx={{
+                fontWeight: 600,
                 width: '100%',
                 textAlign: 'center',
                 overflow: 'hidden',
@@ -400,13 +400,13 @@ export function GridLayout({
                 <DynamicRenderedIcon filename={file.filename} iconProps={iconProps} />
               )}
             </Box>
-            <Stack direction="row" alignItems="center" justifyContent="center" spacing={0.5} sx={{ width: '100%' }}>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'center', width: '100%' }}>
               <Typography
                 variant="body2"
-                fontWeight={600}
                 noWrap
                 title={file.filename}
                 sx={{
+                  fontWeight: 600,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis'
                 }}

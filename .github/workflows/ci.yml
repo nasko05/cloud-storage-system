@@ -11,11 +11,11 @@ jobs:
   static:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.14'
       - name: Install backend dependencies
         working-directory: backend
         run: pip install -r requirements-dev.txt
@@ -29,11 +29,11 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.14'
       - name: Install backend dependencies
         working-directory: backend
         run: pip install -r requirements-dev.txt
@@ -50,7 +50,9 @@ jobs:
           POSTGRES_USER: drive
           POSTGRES_PASSWORD: drive
           POSTGRES_DB: drive
-        ports: ['5432:5432']
+        # Loopback only: the tests connect via localhost, so the database port
+        # is never published on the runner's other interfaces.
+        ports: ['127.0.0.1:5432:5432']
         options: >-
           --health-cmd "pg_isready -U drive"
           --health-interval 10s --health-timeout 5s --health-retries 5
@@ -58,11 +60,11 @@ jobs:
       DRIVE_SECRET_KEY: ci-secret
       DRIVE_DATABASE_URL: postgresql+psycopg2://drive:drive@localhost:5432/drive
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.14'
       - name: Install backend dependencies
         working-directory: backend
         run: pip install -r requirements-dev.txt
@@ -78,11 +80,11 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: '24'
+          node-version: '26'
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci --no-audit --no-fund
@@ -96,7 +98,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build image
         run: docker build -t personal-drive .
       - name: Compose up + health smoke

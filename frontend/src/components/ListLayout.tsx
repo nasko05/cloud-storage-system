@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box, CircularProgress, Stack, Typography } from '@mui/material';
-import { DataGrid } from '@mui/x-data-grid';
+import { createRowSelectionManager, DataGrid } from '@mui/x-data-grid';
 import type { GridColDef, GridRowSelectionModel } from '@mui/x-data-grid';
 import { DensitySelectorToolbar } from './DensitySelectorToolbar';
 import type { DriveFile, DriveFolder, DriveListRow } from '../types/drive';
@@ -82,9 +82,10 @@ export function ListLayout({
     [rows, onContextMenu]
   );
 
-  const selectionModel: GridRowSelectionModel = selectedItems
-    ? Array.from(selectedItems)
-    : [];
+  const selectionModel = React.useMemo<GridRowSelectionModel>(
+    () => ({ type: 'include', ids: new Set(selectedItems) }),
+    [selectedItems]
+  );
 
   return (
     <Box
@@ -100,9 +101,13 @@ export function ListLayout({
         disableRowSelectionOnClick={!onSelectionChange}
         rowSelectionModel={selectionModel}
         onRowSelectionModelChange={(newModel) => {
-          onSelectionChange?.(newModel as string[]);
+          // "Select all" can report an exclude-type model (every row except
+          // `ids`), so resolve it against the rows instead of reading `ids`.
+          const selected = createRowSelectionManager(newModel);
+          onSelectionChange?.(rows.filter((r) => selected.has(r.id)).map((r) => r.id));
         }}
         onRowClick={handleRowClick}
+        showToolbar
         pageSizeOptions={[5, 10, 20]}
         sx={{
           height: '100%',
@@ -140,7 +145,7 @@ export function ListLayout({
         slots={{
           toolbar: DensitySelectorToolbar,
           noRowsOverlay: () => (
-            <Stack alignItems="center" justifyContent="center" sx={{ py: 4 }}>
+            <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 4 }}>
               <Typography variant="body1" color="text.secondary">
                 {empty
                   ? 'No files or folders yet. Upload something or create a folder.'
@@ -149,7 +154,7 @@ export function ListLayout({
             </Stack>
           ),
           loadingOverlay: () => (
-            <Stack alignItems="center" justifyContent="center" sx={{ py: 4 }}>
+            <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 4 }}>
               <CircularProgress size={28} />
             </Stack>
           )

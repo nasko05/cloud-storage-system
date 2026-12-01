@@ -270,7 +270,7 @@ export function ShareDialog({
             <Tab label="Share" />
             <Tab
               label={
-                <Stack direction="row" spacing={0.5} alignItems="center">
+                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                   <span>Current shares</span>
                   {shares.length > 0 && (
                     <Chip label={shares.length} size="small" sx={{ height: 20, fontSize: '0.75rem' }} />
@@ -280,7 +280,7 @@ export function ShareDialog({
             />
             <Tab
               label={
-                <Stack direction="row" spacing={0.5} alignItems="center">
+                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                   <span>Public link</span>
                   {publicLinks.length > 0 && (
                     <Chip label={publicLinks.length} size="small" sx={{ height: 20, fontSize: '0.75rem' }} />
@@ -325,8 +325,7 @@ export function ShareDialog({
                 type="date"
                 value={expiryDate}
                 onChange={(e) => setExpiryDate(e.target.value)}
-                InputLabelProps={{ shrink: true }}
-                inputProps={{ min: todayStr }}
+                slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: todayStr } }}
                 helperText={`Expires in ${daysUntil(expiryDate)} day${daysUntil(expiryDate) === 1 ? '' : 's'}`}
               />
             </Stack>
@@ -376,8 +375,7 @@ export function ShareDialog({
                             component="span"
                             direction="row"
                             spacing={1}
-                            alignItems="center"
-                            sx={{ mt: 0.5 }}
+                            sx={{ alignItems: 'center', mt: 0.5 }}
                           >
                             <FormControl size="small" variant="standard" sx={{ minWidth: 100 }}>
                               <Select
@@ -447,8 +445,7 @@ export function ShareDialog({
                   type="date"
                   value={newLinkExpiryDate}
                   onChange={(e) => setNewLinkExpiryDate(e.target.value)}
-                  InputLabelProps={{ shrink: true }}
-                  inputProps={{ min: todayStr }}
+                  slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: todayStr } }}
                   helperText={`Expires in ${daysUntil(newLinkExpiryDate)} day${daysUntil(newLinkExpiryDate) === 1 ? '' : 's'}`}
                 />
 
@@ -514,7 +511,7 @@ export function ShareDialog({
                       >
                         <ListItemText
                           primary={
-                            <Stack direction="row" spacing={1} alignItems="center">
+                            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                               <LinkRoundedIcon fontSize="small" color="action" />
                               <Typography
                                 variant="body2"
@@ -541,10 +538,9 @@ export function ShareDialog({
                               component="span"
                               direction="row"
                               spacing={2}
-                              alignItems="center"
-                              sx={{ mt: 0.5 }}
+                              sx={{ alignItems: 'center', mt: 0.5 }}
                             >
-                              <Stack component="span" direction="row" spacing={0.5} alignItems="center">
+                              <Stack component="span" direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
                                 <DownloadRoundedIcon sx={{ fontSize: 14 }} />
                                 <Typography component="span" variant="caption">
                                   {link.downloadCount} download{link.downloadCount !== 1 ? 's' : ''}

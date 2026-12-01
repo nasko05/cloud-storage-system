@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import {
   Alert,
   Box,
@@ -128,11 +128,11 @@ export function Assistant({ onApplied }: AssistantProps): JSX.Element {
         anchor="right"
         open={open}
         onClose={() => setOpen(false)}
-        PaperProps={{ sx: { width: { xs: '100%', sm: 400 }, display: 'flex', flexDirection: 'column' } }}
+        slotProps={{ paper: { sx: { width: { xs: '100%', sm: 400 }, display: 'flex', flexDirection: 'column' } } }}
       >
-        <Stack direction="row" alignItems="center" spacing={1} sx={{ p: 1.5, borderBottom: 1, borderColor: 'divider' }}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', p: 1.5, borderBottom: 1, borderColor: 'divider' }}>
           <AutoAwesomeRoundedIcon color="primary" />
-          <Typography variant="h6" fontWeight={700} sx={{ flex: 1 }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, flex: 1 }}>
             AI organizer
           </Typography>
           <IconButton onClick={() => setOpen(false)} aria-label="Close">
@@ -215,7 +215,7 @@ export function Assistant({ onApplied }: AssistantProps): JSX.Element {
               {notice}
             </Alert>
           )}
-          <Stack direction="row" spacing={1} alignItems="flex-end">
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
             <TextField
               fullWidth
               multiline
