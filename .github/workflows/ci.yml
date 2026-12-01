@@ -50,7 +50,9 @@ jobs:
           POSTGRES_USER: drive
           POSTGRES_PASSWORD: drive
           POSTGRES_DB: drive
-        ports: ['5432:5432']
+        # Loopback only: the tests connect via localhost, so the database port
+        # is never published on the runner's other interfaces.
+        ports: ['127.0.0.1:5432:5432']
         options: >-
           --health-cmd "pg_isready -U drive"
           --health-interval 10s --health-timeout 5s --health-retries 5
