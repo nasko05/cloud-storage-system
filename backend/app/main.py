@@ -29,6 +29,7 @@ from .routers import (
     folders,
     public_download,
     public_links,
+    search,
     shares,
     webauthn,
 )
@@ -82,6 +83,7 @@ for router in (
     webauthn.router,
     files.router,
     folders.router,
+    search.router,
     shares.router,
     public_links.router,
     download.router,

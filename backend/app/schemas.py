@@ -182,6 +182,21 @@ class ChildFileOut(BaseModel):
     updatedAt: str | None
 
 
+class SearchFolderOut(ChildFolderOut):
+    path: str
+
+
+class SearchFileOut(ChildFileOut):
+    folderPath: str
+
+
+class SearchOut(BaseModel):
+    query: str
+    folders: list[SearchFolderOut]
+    files: list[SearchFileOut]
+    truncated: bool
+
+
 class CreateFolderOut(BaseModel):
     folderId: str
     name: str
