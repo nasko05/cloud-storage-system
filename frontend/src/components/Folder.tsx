@@ -12,9 +12,9 @@ export interface FolderItemProps {
 /** List-style row: folder icon + name. */
 export function FolderItem({ folder }: FolderItemProps): React.ReactElement {
   return (
-    <Stack direction="row" alignItems="center" spacing={1.5} minWidth={0}>
+    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
       <FolderRoundedIcon sx={{ fontSize: 28, color: '#818CF8', flexShrink: 0 }} />
-      <Typography fontWeight={600} noWrap title={folder.name}>
+      <Typography noWrap title={folder.name} sx={{ fontWeight: 600 }}>
         {folder.name}
       </Typography>
     </Stack>

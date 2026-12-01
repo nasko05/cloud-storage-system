@@ -101,15 +101,14 @@ export function PreviewModal({
       onClose={onClose}
       maxWidth="lg"
       fullWidth
-      PaperProps={{ sx: { height: '85vh', borderRadius: 2 } }}
+      slotProps={{ paper: { sx: { height: '85vh', borderRadius: 2 } } }}
     >
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1.25 }}>
         <Typography
           variant="subtitle1"
-          fontWeight={600}
           noWrap
           title={file?.filename}
-          sx={{ flex: 1, minWidth: 0 }}
+          sx={{ fontWeight: 600, flex: 1, minWidth: 0 }}
         >
           {file?.filename}
         </Typography>
@@ -124,24 +123,24 @@ export function PreviewModal({
       </DialogTitle>
       <DialogContent dividers sx={{ p: 0, bgcolor: 'grey.100', overflow: 'auto' }}>
         {state.status === 'loading' && (
-          <Stack alignItems="center" justifyContent="center" sx={{ height: '100%', py: 6 }}>
+          <Stack sx={{ alignItems: 'center', justifyContent: 'center', height: '100%', py: 6 }}>
             <CircularProgress />
           </Stack>
         )}
         {state.status === 'error' && (
-          <Stack alignItems="center" justifyContent="center" spacing={1.5} sx={{ height: '100%', py: 6 }}>
+          <Stack spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'center', height: '100%', py: 6 }}>
             <Typography color="error">{state.message}</Typography>
             {downloadFallback}
           </Stack>
         )}
         {state.status === 'unsupported' && (
-          <Stack alignItems="center" justifyContent="center" spacing={1.5} sx={{ height: '100%', py: 6 }}>
+          <Stack spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'center', height: '100%', py: 6 }}>
             <Typography color="text.secondary">No in-app preview for this file type.</Typography>
             {downloadFallback}
           </Stack>
         )}
         {state.status === 'url' && kind === 'image' && (
-          <Stack alignItems="center" justifyContent="center" sx={{ minHeight: '100%', p: 2 }}>
+          <Stack sx={{ alignItems: 'center', justifyContent: 'center', minHeight: '100%', p: 2 }}>
             <Box
               component="img"
               src={state.url}
@@ -151,7 +150,7 @@ export function PreviewModal({
           </Stack>
         )}
         {state.status === 'url' && kind === 'video' && (
-          <Stack alignItems="center" justifyContent="center" sx={{ minHeight: '100%', p: 2 }}>
+          <Stack sx={{ alignItems: 'center', justifyContent: 'center', minHeight: '100%', p: 2 }}>
             <Box
               component="video"
               src={state.url}
@@ -164,7 +163,7 @@ export function PreviewModal({
         {state.status === 'bytes' && (
           <Suspense
             fallback={
-              <Stack alignItems="center" justifyContent="center" sx={{ height: '100%', py: 6 }}>
+              <Stack sx={{ alignItems: 'center', justifyContent: 'center', height: '100%', py: 6 }}>
                 <CircularProgress />
               </Stack>
             }

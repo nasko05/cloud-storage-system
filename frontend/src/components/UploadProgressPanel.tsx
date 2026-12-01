@@ -27,11 +27,11 @@ export function UploadProgressPanel({
         py: 1.5
       }}
     >
-      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-        <Typography variant="subtitle1" fontWeight={700}>
+      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
           Upload progress
         </Typography>
-        <Stack direction="row" spacing={1} alignItems="center">
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Chip
             size="small"
             label={`${uploadStats.completedCount}/${uploadStats.totalCount} complete`}
@@ -65,7 +65,7 @@ export function UploadProgressPanel({
       <Stack spacing={1} sx={{ mt: 1.25, maxHeight: 220, overflowY: 'auto' }}>
         {uploadItems.map((item) => (
           <Box key={item.id}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+            <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
               <Typography
                 variant="body2"
                 noWrap

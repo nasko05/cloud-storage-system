@@ -134,7 +134,7 @@ export function MoveDialog({
             }}
           >
             {loading ? (
-              <Stack alignItems="center" justifyContent="center" sx={{ py: 4 }}>
+              <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 4 }}>
                 <CircularProgress size={24} />
               </Stack>
             ) : visibleFolders.length === 0 ? (

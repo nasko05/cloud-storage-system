@@ -34,7 +34,7 @@ export function UploadDropOverlay({ visible }: UploadDropOverlayProps): React.Re
           bgcolor: 'rgba(255, 255, 255, 0.96)'
         }}
       >
-        <Typography variant="h6" fontWeight={700}>
+        <Typography variant="h6" sx={{ fontWeight: 700 }}>
           Drop files or folders to upload
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>

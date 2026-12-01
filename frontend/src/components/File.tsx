@@ -27,8 +27,8 @@ interface FileActionsProps {
 
 export function FileItem({ file }: FileItemProps): React.ReactElement {
   return (
-    <Stack direction="row" alignItems="center" spacing={0.5}>
-      <Typography fontWeight={600} noWrap title={file.filename}>
+    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+      <Typography noWrap title={file.filename} sx={{ fontWeight: 600 }}>
         {file.filename}
       </Typography>
       {file.isShared && (
