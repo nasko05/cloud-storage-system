@@ -15,7 +15,7 @@ image on one server**. No cloud account required.
 ## Stack
 
 - **Frontend:** React + TypeScript + MUI (served by the backend in production)
-- **Backend:** FastAPI (Python 3.11), one router per domain
+- **Backend:** FastAPI (Python 3.14), one router per domain
 - **Database:** PostgreSQL (SQLite for local dev/tests) via SQLAlchemy
 - **Storage:** local filesystem, accessed through short-lived signed URLs
 - **Packaging:** one Docker image; all state on a mounted volume
