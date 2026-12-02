@@ -1,61 +1,56 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  Avatar,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
-  DialogTitle,
-  FormControl,
   FormControlLabel,
   IconButton,
-  InputLabel,
-  List,
-  ListItem,
-  ListItemText,
   MenuItem,
-  Select,
   Stack,
   Switch,
-  Tab,
-  Tabs,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
-  Typography
+  Typography,
+  useMediaQuery
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
-import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import AddLinkRoundedIcon from '@mui/icons-material/AddLinkRounded';
-import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
+import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
 import LockRoundedIcon from '@mui/icons-material/LockRounded';
+import PersonRemoveRoundedIcon from '@mui/icons-material/PersonRemoveRounded';
 import type { ShareTarget, SharePermission, FileShare, PublicLink } from '../types/drive';
 import { formatDate } from '../utils';
 import SuccessToast from './SuccessToast';
+import { FileTypeTile } from './FileTypeTile';
 import {
   fetchFileShares,
   revokeShare,
   updateSharePermissionResult,
   createPublicLinkResult,
   fetchPublicLinks,
-  deletePublicLinkResult,
-  updatePublicLinkResult,
+  deletePublicLinkResult
 } from '../service/driveService';
-
 
 export interface ShareDialogProps {
   target: ShareTarget;
   onClose: () => void;
+  /** Invite someone; resolves true when the share was created. */
   onSubmit: (params: {
     fileId: string;
     shareWithEmail: string;
     permission: SharePermission;
     expiryDays: number;
-  }) => void;
-  /** Called when a share is revoked or permission is updated, so the parent can refresh. */
+  }) => Promise<boolean>;
+  /** Called when shares or links change, so the parent can refresh flags. */
   onShareChanged?: () => void;
 }
 
@@ -66,7 +61,7 @@ function defaultExpiryDate(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Calculate the number of days between today and a YYYY-MM-DD string. */
+/** Whole days between today and a YYYY-MM-DD string (at least 1). */
 function daysUntil(dateStr: string): number {
   const target = new Date(dateStr + 'T00:00:00');
   const now = new Date();
@@ -77,12 +72,17 @@ function daysUntil(dateStr: string): number {
 const DEFAULT_EXPIRY_DAYS = 30;
 
 const PERMISSION_LABELS: Record<SharePermission, string> = {
-  read: 'View',
-  download: 'Download',
-  edit: 'Edit'
+  read: 'Can view',
+  download: 'Can download',
+  edit: 'Can edit'
 };
 
-/** Copy text to clipboard with fallback. */
+const PERMISSION_HINTS: Record<SharePermission, string> = {
+  read: 'They can see the file but not save a copy.',
+  download: 'They can open it and save a copy.',
+  edit: 'They can also rename and move it.'
+};
+
 async function copyToClipboard(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
@@ -96,37 +96,38 @@ async function copyToClipboard(text: string): Promise<void> {
   }
 }
 
-export function ShareDialog({
-  target,
-  onClose,
-  onSubmit,
-  onShareChanged
-}: ShareDialogProps): React.ReactElement {
-  // --- Share form state (Tab 0) ---
-  const [email, setEmail] = useState('');
-  const [permission, setPermission] = useState<SharePermission>('read');
-  const [expiryDate, setExpiryDate] = useState(defaultExpiryDate(DEFAULT_EXPIRY_DAYS));
-  const [snackMsg, setSnackMsg] = useState('');
+function linkUrl(token: string): string {
+  return `${window.location.origin}/s/${token}`;
+}
 
-  // --- Current shares state (Tab 1) ---
-  const [tabIndex, setTabIndex] = useState(0);
+const sectionTitleSx = { fontSize: '0.8125rem', fontWeight: 600, color: 'text.secondary', mb: 1 } as const;
+
+/** One sheet for sharing a file: invite people, manage who has access, public links. */
+export function ShareDialog({ target, onClose, onSubmit, onShareChanged }: ShareDialogProps): React.ReactElement {
+  const theme = useTheme();
+  const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
+
+  const [email, setEmail] = useState('');
+  const [permission, setPermission] = useState<SharePermission>('download');
+  const [expiryDate, setExpiryDate] = useState(defaultExpiryDate(DEFAULT_EXPIRY_DAYS));
+  const [inviting, setInviting] = useState(false);
+  const [toast, setToast] = useState('');
+
   const [shares, setShares] = useState<FileShare[]>([]);
   const [sharesLoading, setSharesLoading] = useState(false);
   const [sharesError, setSharesError] = useState('');
 
-  // --- Public link state (Tab 2) ---
   const [publicLinks, setPublicLinks] = useState<PublicLink[]>([]);
   const [publicLinksLoading, setPublicLinksLoading] = useState(false);
   const [publicLinksError, setPublicLinksError] = useState('');
-  const [newLinkPassword, setNewLinkPassword] = useState('');
-  const [newLinkUsePassword, setNewLinkUsePassword] = useState(false);
-  const [newLinkExpiryDate, setNewLinkExpiryDate] = useState(defaultExpiryDate(DEFAULT_EXPIRY_DAYS));
+  const [linkUsePassword, setLinkUsePassword] = useState(false);
+  const [linkPassword, setLinkPassword] = useState('');
+  const [linkExpiryDate, setLinkExpiryDate] = useState(defaultExpiryDate(DEFAULT_EXPIRY_DAYS));
   const [creatingLink, setCreatingLink] = useState(false);
 
   const fileId = target?.type === 'file' ? target.file.fileId : '';
   const filename = target?.type === 'file' ? target.file.filename : '';
 
-  // --- Load shares ---
   const loadShares = useCallback(async () => {
     if (!fileId) return;
     setSharesLoading(true);
@@ -137,7 +138,6 @@ export function ShareDialog({
     setSharesLoading(false);
   }, [fileId]);
 
-  // --- Load public links ---
   const loadPublicLinks = useCallback(async () => {
     if (!fileId) return;
     setPublicLinksLoading(true);
@@ -148,43 +148,37 @@ export function ShareDialog({
     setPublicLinksLoading(false);
   }, [fileId]);
 
-  // Reset form + load data when target changes
   useEffect(() => {
-    if (target) {
-      setEmail('');
-      setPermission('read');
-      setExpiryDate(defaultExpiryDate(DEFAULT_EXPIRY_DAYS));
-      setTabIndex(0);
-      setShares([]);
-      setSharesError('');
-      setPublicLinks([]);
-      setPublicLinksError('');
-      setNewLinkPassword('');
-      setNewLinkUsePassword(false);
-      setNewLinkExpiryDate(defaultExpiryDate(DEFAULT_EXPIRY_DAYS));
-      void loadShares();
-      void loadPublicLinks();
-    }
+    if (!target) return;
+    setEmail('');
+    setPermission('download');
+    setExpiryDate(defaultExpiryDate(DEFAULT_EXPIRY_DAYS));
+    setShares([]);
+    setPublicLinks([]);
+    setLinkUsePassword(false);
+    setLinkPassword('');
+    setLinkExpiryDate(defaultExpiryDate(DEFAULT_EXPIRY_DAYS));
+    void loadShares();
+    void loadPublicLinks();
   }, [target, loadShares, loadPublicLinks]);
 
   const todayStr = new Date().toISOString().slice(0, 10);
+  const canInvite = email.trim().length > 0 && expiryDate >= todayStr && !inviting;
 
-  const canSubmit = email.trim().length > 0 && expiryDate >= todayStr;
-
-  const handleSubmit = (): void => {
-    if (!canSubmit || !fileId) return;
-    onSubmit({
+  const handleInvite = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!canInvite || !fileId) return;
+    setInviting(true);
+    const ok = await onSubmit({
       fileId,
       shareWithEmail: email.trim(),
       permission,
       expiryDays: daysUntil(expiryDate)
     });
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleSubmit();
+    setInviting(false);
+    if (ok) {
+      setEmail('');
+      void loadShares();
     }
   };
 
@@ -194,58 +188,46 @@ export function ShareDialog({
       setShares((prev) => prev.filter((s) => s.sharedWith !== sharedWith));
       onShareChanged?.();
     } else {
-      setSharesError(result.error ?? 'Failed to revoke share');
+      setSharesError(result.error ?? 'Failed to remove access');
     }
   };
 
-  const handlePermissionChange = async (
-    sharedWith: string,
-    newPermission: SharePermission
-  ): Promise<void> => {
-    const result = await updateSharePermissionResult(fileId, sharedWith, newPermission);
+  const handlePermissionChange = async (sharedWith: string, next: SharePermission): Promise<void> => {
+    const result = await updateSharePermissionResult(fileId, sharedWith, next);
     if (result.success) {
-      setShares((prev) =>
-        prev.map((s) =>
-          s.sharedWith === sharedWith ? { ...s, permission: newPermission } : s
-        )
-      );
+      setShares((prev) => prev.map((s) => (s.sharedWith === sharedWith ? { ...s, permission: next } : s)));
       onShareChanged?.();
     } else {
       setSharesError(result.error ?? 'Failed to update permission');
     }
   };
 
-  // --- Public link handlers ---
-
   const handleCreatePublicLink = async (): Promise<void> => {
     if (!fileId) return;
     setCreatingLink(true);
     setPublicLinksError('');
-    const password = newLinkUsePassword && newLinkPassword.trim() ? newLinkPassword.trim() : undefined;
-    const days = daysUntil(newLinkExpiryDate);
-    const result = await createPublicLinkResult(fileId, password, days);
+    const password = linkUsePassword && linkPassword.trim() ? linkPassword.trim() : undefined;
+    const result = await createPublicLinkResult(fileId, password, daysUntil(linkExpiryDate));
     if (result.success && result.link) {
-      setPublicLinks((prev) => [result.link!, ...prev]);
-      setNewLinkPassword('');
-      setNewLinkUsePassword(false);
+      const link = result.link;
+      setPublicLinks((prev) => [link, ...prev]);
+      setLinkPassword('');
+      setLinkUsePassword(false);
       onShareChanged?.();
-      // Auto-copy the new link
-      const url = `${window.location.origin}/s/${result.link.token}`;
-      await copyToClipboard(url);
-      setSnackMsg('Public link created and copied to clipboard');
+      await copyToClipboard(linkUrl(link.token));
+      setToast('Link created and copied');
     } else {
       setPublicLinksError(result.error ?? 'Failed to create public link');
     }
     setCreatingLink(false);
   };
 
-  const handleCopyPublicLink = async (token: string): Promise<void> => {
-    const url = `${window.location.origin}/s/${token}`;
-    await copyToClipboard(url);
-    setSnackMsg('Link copied to clipboard');
+  const handleCopy = async (token: string): Promise<void> => {
+    await copyToClipboard(linkUrl(token));
+    setToast('Link copied');
   };
 
-  const handleDeletePublicLink = async (token: string): Promise<void> => {
+  const handleDeleteLink = async (token: string): Promise<void> => {
     const result = await deletePublicLinkResult(token);
     if (result.success) {
       setPublicLinks((prev) => prev.filter((l) => l.token !== token));
@@ -257,324 +239,228 @@ export function ShareDialog({
 
   return (
     <>
-      <Dialog open={target !== null} onClose={onClose} maxWidth="sm" fullWidth>
-        <DialogTitle>Share &ldquo;{filename}&rdquo;</DialogTitle>
-        <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 2 }}>
-          <Tabs
-            value={tabIndex}
-            onChange={(_, v) => setTabIndex(v)}
-            aria-label="Share dialog tabs"
-            variant="scrollable"
-            scrollButtons="auto"
-          >
-            <Tab label="Share" />
-            <Tab
-              label={
-                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                  <span>Current shares</span>
-                  {shares.length > 0 && (
-                    <Chip label={shares.length} size="small" sx={{ height: 20, fontSize: '0.75rem' }} />
-                  )}
-                </Stack>
-              }
-            />
-            <Tab
-              label={
-                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                  <span>Public link</span>
-                  {publicLinks.length > 0 && (
-                    <Chip label={publicLinks.length} size="small" sx={{ height: 20, fontSize: '0.75rem' }} />
-                  )}
-                </Stack>
-              }
-            />
-          </Tabs>
+      <Dialog
+        open={target !== null}
+        onClose={onClose}
+        fullScreen={fullScreen}
+        maxWidth="sm"
+        fullWidth
+        aria-labelledby="share-dialog-title"
+        aria-describedby="share-dialog-description"
+      >
+        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.75, px: 3, pt: 2.75, pb: 2, borderBottom: 1, borderColor: 'divider' }}>
+          <FileTypeTile filename={filename} size={44} />
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography id="share-dialog-title" component="h2" variant="h6" sx={{ overflowWrap: 'anywhere' }}>
+              Share “{filename}”
+            </Typography>
+            <Typography id="share-dialog-description" variant="body2" color="text.secondary">
+              People you invite sign in to open it. Anyone with a public link can download it.
+            </Typography>
+          </Box>
+          <IconButton aria-label="Close share dialog" onClick={onClose} sx={{ mt: -0.5, mr: -1 }}>
+            <CloseRoundedIcon />
+          </IconButton>
         </Box>
-        <DialogContent sx={{ minHeight: 260 }}>
-          {/* ---- Tab 0: Share with user ---- */}
-          {tabIndex === 0 && (
-            <Stack spacing={2.5} sx={{ pt: 1 }}>
-              <TextField
-                autoFocus
-                fullWidth
-                label="Email or user ID"
-                placeholder="colleague@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onKeyDown={handleKeyDown}
-                type="email"
-              />
 
-              <FormControl fullWidth>
-                <InputLabel id="share-permission-label">Permission</InputLabel>
-                <Select
-                  labelId="share-permission-label"
-                  value={permission}
-                  label="Permission"
-                  onChange={(e) => setPermission(e.target.value as SharePermission)}
-                >
-                  <MenuItem value="read">View</MenuItem>
-                  <MenuItem value="download">Download</MenuItem>
-                  <MenuItem value="edit">Edit</MenuItem>
-                </Select>
-              </FormControl>
-
-              <TextField
-                fullWidth
-                label="Expires on"
-                type="date"
-                value={expiryDate}
-                onChange={(e) => setExpiryDate(e.target.value)}
-                slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: todayStr } }}
-                helperText={`Expires in ${daysUntil(expiryDate)} day${daysUntil(expiryDate) === 1 ? '' : 's'}`}
-              />
-            </Stack>
-          )}
-
-          {/* ---- Tab 1: Current shares ---- */}
-          {tabIndex === 1 && (
-            <Box sx={{ pt: 1 }}>
-              {sharesLoading ? (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-                  <CircularProgress size={28} />
-                </Box>
-              ) : sharesError ? (
-                <Alert severity="error" sx={{ mb: 1 }}>{sharesError}</Alert>
-              ) : shares.length === 0 ? (
-                <Typography color="text.secondary" sx={{ textAlign: 'center', py: 4 }}>
-                  This file is not shared with anyone.
-                </Typography>
-              ) : (
-                <List disablePadding>
-                  {shares.map((share) => (
-                    <ListItem
-                      key={share.sharedWith}
-                      secondaryAction={
-                        <Tooltip title="Revoke access">
-                          <IconButton
-                            edge="end"
-                            size="small"
-                            color="error"
-                            onClick={() => void handleRevoke(share.sharedWith)}
-                          >
-                            <DeleteOutlineRoundedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      }
-                      sx={{
-                        borderBottom: '1px solid',
-                        borderColor: 'divider',
-                        '&:last-child': { borderBottom: 'none' },
-                        py: 1
-                      }}
-                    >
-                      <ListItemText
-                        primary={share.sharedWith}
-                        secondary={
-                          <Stack
-                            component="span"
-                            direction="row"
-                            spacing={1}
-                            sx={{ alignItems: 'center', mt: 0.5 }}
-                          >
-                            <FormControl size="small" variant="standard" sx={{ minWidth: 100 }}>
-                              <Select
-                                value={share.permission}
-                                onChange={(e) =>
-                                  void handlePermissionChange(
-                                    share.sharedWith,
-                                    e.target.value as SharePermission
-                                  )
-                                }
-                                sx={{ fontSize: '0.8rem' }}
-                              >
-                                {(Object.keys(PERMISSION_LABELS) as SharePermission[]).map((p) => (
-                                  <MenuItem key={p} value={p}>
-                                    {PERMISSION_LABELS[p]}
-                                  </MenuItem>
-                                ))}
-                              </Select>
-                            </FormControl>
-                            <Typography component="span" variant="caption" color="text.secondary">
-                              Expires: {formatDate(share.expiresAt)}
-                            </Typography>
-                          </Stack>
-                        }
-                      />
-                    </ListItem>
-                  ))}
-                </List>
-              )}
-            </Box>
-          )}
-
-          {/* ---- Tab 2: Public links ---- */}
-          {tabIndex === 2 && (
-            <Box sx={{ pt: 1 }}>
-              {/* Create new public link form */}
-              <Stack spacing={2} sx={{ mb: 3 }}>
-                <Typography variant="subtitle2">Create a new public link</Typography>
-
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={newLinkUsePassword}
-                      onChange={(e) => setNewLinkUsePassword(e.target.checked)}
-                      size="small"
-                    />
-                  }
-                  label="Password protection"
-                />
-
-                {newLinkUsePassword && (
-                  <TextField
-                    fullWidth
-                    size="small"
-                    label="Password"
-                    type="password"
-                    value={newLinkPassword}
-                    onChange={(e) => setNewLinkPassword(e.target.value)}
-                    placeholder="Enter a password"
-                  />
-                )}
-
+        <DialogContent sx={{ px: 3, pt: '20px !important', display: 'flex', flexDirection: 'column', gap: 3 }}>
+          {/* Invite */}
+          <Box component="form" onSubmit={(event) => void handleInvite(event)} aria-label="Invite people">
+            <Stack spacing={1.5}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                 <TextField
+                  autoFocus
                   fullWidth
-                  size="small"
-                  label="Expires on"
-                  type="date"
-                  value={newLinkExpiryDate}
-                  onChange={(e) => setNewLinkExpiryDate(e.target.value)}
-                  slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: todayStr } }}
-                  helperText={`Expires in ${daysUntil(newLinkExpiryDate)} day${daysUntil(newLinkExpiryDate) === 1 ? '' : 's'}`}
+                  type="email"
+                  label="Invite by email"
+                  placeholder="name@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                 />
-
-                <Button
-                  variant="contained"
-                  size="small"
-                  startIcon={<AddLinkRoundedIcon />}
-                  onClick={() => void handleCreatePublicLink()}
-                  disabled={creatingLink || (newLinkUsePassword && !newLinkPassword.trim())}
-                  sx={{ textTransform: 'none', alignSelf: 'flex-start' }}
-                >
-                  {creatingLink ? 'Creating...' : 'Create public link'}
+                <Button type="submit" variant="contained" disabled={!canInvite} sx={{ flexShrink: 0 }}>
+                  {inviting ? 'Inviting…' : 'Invite'}
                 </Button>
               </Stack>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' } }}>
+                <ToggleButtonGroup
+                  exclusive
+                  value={permission}
+                  onChange={(_e, next: SharePermission | null) => next && setPermission(next)}
+                  aria-label="Permission for new people"
+                  sx={{ alignSelf: 'flex-start' }}
+                >
+                  {(Object.keys(PERMISSION_LABELS) as SharePermission[]).map((p) => (
+                    <ToggleButton key={p} value={p}>
+                      {PERMISSION_LABELS[p]}
+                    </ToggleButton>
+                  ))}
+                </ToggleButtonGroup>
+                <TextField
+                  label="Expires on"
+                  type="date"
+                  value={expiryDate}
+                  onChange={(e) => setExpiryDate(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: todayStr } }}
+                  sx={{ width: { sm: 170 } }}
+                />
+              </Stack>
+              <Typography variant="caption" color="text.secondary">
+                {PERMISSION_HINTS[permission]}
+              </Typography>
+            </Stack>
+          </Box>
 
-              {publicLinksError && (
-                <Alert severity="error" sx={{ mb: 2 }}>{publicLinksError}</Alert>
-              )}
+          {/* People with access */}
+          <Box component="section" aria-labelledby="share-people-heading">
+            <Typography id="share-people-heading" component="h3" sx={sectionTitleSx}>
+              People with access
+            </Typography>
+            {sharesError && <Alert severity="error" sx={{ mb: 1 }}>{sharesError}</Alert>}
+            {sharesLoading ? (
+              <CircularProgress size={22} aria-label="Loading people" />
+            ) : shares.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                Only you have access.
+              </Typography>
+            ) : (
+              <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                {shares.map((share, index) => (
+                  <Box
+                    component="li"
+                    key={share.sharedWith}
+                    sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1, borderTop: index === 0 ? 0 : 1, borderColor: 'divider', flexWrap: 'wrap' }}
+                  >
+                    <Avatar aria-hidden sx={{ width: 36, height: 36, fontSize: 13, fontWeight: 700, bgcolor: 'accentSoft', color: 'accentInk' }}>
+                      {share.sharedWith.charAt(0).toUpperCase()}
+                    </Avatar>
+                    <Box sx={{ flex: 1, minWidth: 140 }}>
+                      <Typography sx={{ fontWeight: 600, fontSize: '0.875rem', overflowWrap: 'anywhere' }}>{share.sharedWith}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Expires {formatDate(share.expiresAt)}
+                      </Typography>
+                    </Box>
+                    <TextField
+                      select
+                      value={share.permission}
+                      onChange={(e) => void handlePermissionChange(share.sharedWith, e.target.value as SharePermission)}
+                      slotProps={{ htmlInput: { 'aria-label': `Permission for ${share.sharedWith}` } }}
+                      sx={{ minWidth: 150 }}
+                    >
+                      {(Object.keys(PERMISSION_LABELS) as SharePermission[]).map((p) => (
+                        <MenuItem key={p} value={p}>
+                          {PERMISSION_LABELS[p]}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                    <Tooltip title="Remove access">
+                      <IconButton aria-label={`Remove access for ${share.sharedWith}`} onClick={() => void handleRevoke(share.sharedWith)} sx={{ color: 'error.main' }}>
+                        <PersonRemoveRoundedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Box>
 
-              {/* Existing public links */}
-              {publicLinksLoading ? (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-                  <CircularProgress size={28} />
-                </Box>
-              ) : publicLinks.length === 0 ? (
-                <Typography color="text.secondary" sx={{ textAlign: 'center', py: 2 }}>
-                  No public links yet.
+          {/* Public links */}
+          <Box component="section" aria-labelledby="share-links-heading" sx={{ p: 2, borderRadius: '14px', bgcolor: 'surface2' }}>
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', mb: 1.5 }}>
+              <Box aria-hidden sx={{ width: 36, height: 36, borderRadius: '10px', display: 'grid', placeItems: 'center', bgcolor: 'background.paper', color: 'accentInk' }}>
+                <LinkRoundedIcon fontSize="small" />
+              </Box>
+              <Box>
+                <Typography id="share-links-heading" component="h3" sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                  Public links
                 </Typography>
-              ) : (
-                <>
-                  <Typography variant="subtitle2" sx={{ mb: 1 }}>Active links</Typography>
-                  <List disablePadding>
-                    {publicLinks.map((link) => (
-                      <ListItem
-                        key={link.token}
-                        secondaryAction={
-                          <Stack direction="row" spacing={0.5}>
-                            <Tooltip title="Copy link">
-                              <IconButton
-                                size="small"
-                                onClick={() => void handleCopyPublicLink(link.token)}
-                              >
-                                <ContentCopyRoundedIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Delete link">
-                              <IconButton
-                                size="small"
-                                color="error"
-                                onClick={() => void handleDeletePublicLink(link.token)}
-                              >
-                                <DeleteOutlineRoundedIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                          </Stack>
-                        }
-                        sx={{
-                          borderBottom: '1px solid',
-                          borderColor: 'divider',
-                          '&:last-child': { borderBottom: 'none' },
-                          py: 1,
+                <Typography variant="caption" color="text.secondary">
+                  No sign-in needed to download
+                </Typography>
+              </Box>
+            </Stack>
+
+            {publicLinksError && <Alert severity="error" sx={{ mb: 1.5 }}>{publicLinksError}</Alert>}
+
+            {publicLinksLoading ? (
+              <CircularProgress size={22} aria-label="Loading links" />
+            ) : (
+              <Stack spacing={1.25} sx={{ mb: 2 }}>
+                {publicLinks.map((link) => (
+                  <Box key={link.token}>
+                    <Stack direction="row" spacing={1}>
+                      <TextField
+                        fullWidth
+                        value={linkUrl(link.token)}
+                        slotProps={{
+                          htmlInput: { readOnly: true, 'aria-label': 'Public link address' },
+                          input: { sx: { bgcolor: 'background.paper', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.8125rem' } }
                         }}
-                      >
-                        <ListItemText
-                          primary={
-                            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                              <LinkRoundedIcon fontSize="small" color="action" />
-                              <Typography
-                                variant="body2"
-                                sx={{
-                                  fontFamily: 'monospace',
-                                  fontSize: '0.8rem',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                  maxWidth: 220,
-                                }}
-                              >
-                                {`${window.location.origin}/s/${link.token}`}
-                              </Typography>
-                              {link.hasPassword && (
-                                <Tooltip title="Password protected">
-                                  <LockRoundedIcon fontSize="small" color="warning" />
-                                </Tooltip>
-                              )}
-                            </Stack>
-                          }
-                          secondary={
-                            <Stack
-                              component="span"
-                              direction="row"
-                              spacing={2}
-                              sx={{ alignItems: 'center', mt: 0.5 }}
-                            >
-                              <Stack component="span" direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                                <DownloadRoundedIcon sx={{ fontSize: 14 }} />
-                                <Typography component="span" variant="caption">
-                                  {link.downloadCount} download{link.downloadCount !== 1 ? 's' : ''}
-                                </Typography>
-                              </Stack>
-                              <Typography component="span" variant="caption" color="text.secondary">
-                                Expires: {formatDate(link.expiresAt)}
-                              </Typography>
-                            </Stack>
-                          }
-                        />
-                      </ListItem>
-                    ))}
-                  </List>
-                </>
+                        onFocus={(e) => e.target.select()}
+                      />
+                      <Button variant="outlined" color="inherit" startIcon={<ContentCopyRoundedIcon aria-hidden />} onClick={() => void handleCopy(link.token)} sx={{ flexShrink: 0 }}>
+                        Copy
+                      </Button>
+                      <Tooltip title="Delete link">
+                        <IconButton aria-label="Delete this public link" onClick={() => void handleDeleteLink(link.token)} sx={{ color: 'error.main', flexShrink: 0 }}>
+                          <DeleteOutlineRoundedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    </Stack>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+                      {link.hasPassword && <LockRoundedIcon sx={{ fontSize: 14 }} aria-label="Password protected" />}
+                      {link.downloadCount} download{link.downloadCount === 1 ? '' : 's'} · expires {formatDate(link.expiresAt)}
+                    </Typography>
+                  </Box>
+                ))}
+              </Stack>
+            )}
+
+            <Stack spacing={1.5}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
+                <FormControlLabel
+                  control={<Switch checked={linkUsePassword} onChange={(e) => setLinkUsePassword(e.target.checked)} />}
+                  label="Require password"
+                />
+                <TextField
+                  label="Link expires"
+                  type="date"
+                  value={linkExpiryDate}
+                  onChange={(e) => setLinkExpiryDate(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: todayStr }, input: { sx: { bgcolor: 'background.paper' } } }}
+                  sx={{ width: { sm: 170 } }}
+                />
+              </Stack>
+              {linkUsePassword && (
+                <TextField
+                  label="Link password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={linkPassword}
+                  onChange={(e) => setLinkPassword(e.target.value)}
+                  slotProps={{ input: { sx: { bgcolor: 'background.paper' } } }}
+                />
               )}
-            </Box>
-          )}
+              <Button
+                variant="outlined"
+                color="inherit"
+                startIcon={<LinkRoundedIcon aria-hidden />}
+                onClick={() => void handleCreatePublicLink()}
+                disabled={creatingLink || (linkUsePassword && !linkPassword.trim())}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                {creatingLink ? 'Creating…' : publicLinks.length > 0 ? 'Create another link' : 'Create public link'}
+              </Button>
+            </Stack>
+          </Box>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose}>Cancel</Button>
-          {tabIndex === 0 && (
-            <Button
-              onClick={handleSubmit}
-              variant="contained"
-              disabled={!canSubmit}
-            >
-              Share
-            </Button>
-          )}
+        <DialogActions sx={{ borderTop: 1, borderColor: 'divider' }}>
+          <Button variant="contained" onClick={onClose}>
+            Done
+          </Button>
         </DialogActions>
       </Dialog>
 
-      <SuccessToast message={snackMsg} onClose={() => setSnackMsg('')} autoHideDuration={2500} />
+      <SuccessToast message={toast} onClose={() => setToast('')} autoHideDuration={2500} />
     </>
   );
 }

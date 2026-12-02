@@ -14,7 +14,7 @@ export function UploadDropOverlay({ visible }: UploadDropOverlayProps): React.Re
         position: 'fixed',
         inset: 0,
         zIndex: (theme) => theme.zIndex.modal + 10,
-        bgcolor: 'rgba(15, 23, 42, 0.24)',
+        bgcolor: 'scrim',
         border: '3px dashed',
         borderColor: 'primary.main',
         display: 'flex',
@@ -25,13 +25,14 @@ export function UploadDropOverlay({ visible }: UploadDropOverlayProps): React.Re
       }}
     >
       <Paper
-        elevation={6}
+        elevation={0}
         sx={{
-          borderRadius: 3,
+          borderRadius: '20px',
           px: 4,
           py: 3,
           textAlign: 'center',
-          bgcolor: 'rgba(255, 255, 255, 0.96)'
+          bgcolor: 'background.paper',
+          boxShadow: 'var(--drive-shadow-3)'
         }}
       >
         <Typography variant="h6" sx={{ fontWeight: 700 }}>

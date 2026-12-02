@@ -14,8 +14,10 @@ import {
   ListItemIcon,
   ListItemText,
   Stack,
-  Typography
+  Typography,
+  useMediaQuery
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
 import { listFiles } from '../api';
 import type { DriveFolder, MoveItem } from '../types/drive';
@@ -35,6 +37,8 @@ export function MoveDialog({
   onClose,
   onConfirm
 }: MoveDialogProps): React.ReactElement {
+  const theme = useTheme();
+  const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
   const [browsePath, setBrowsePath] = useState('/');
   const [folders, setFolders] = useState<DriveFolder[]>([]);
   const [loading, setLoading] = useState(false);
@@ -91,19 +95,21 @@ export function MoveDialog({
       : `Move ${items.length} items`;
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{label}</DialogTitle>
+    <Dialog open={open} onClose={onClose} fullScreen={fullScreen} maxWidth="xs" fullWidth aria-labelledby="move-dialog-title">
+      <DialogTitle id="move-dialog-title">{label}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5}>
-          <Breadcrumbs sx={{ mt: 0.5 }}>
+          <Breadcrumbs aria-label="Destination path" sx={{ mt: 0.5 }}>
             <Link
               component="button"
               underline="hover"
-              color={browsePath === '/' ? 'text.primary' : 'inherit'}
+              type="button"
+              color={browsePath === '/' ? 'text.primary' : 'text.secondary'}
+              aria-current={browsePath === '/' ? 'location' : undefined}
               onClick={() => handleNavigate('/')}
-              sx={{ cursor: 'pointer', fontWeight: browsePath === '/' ? 700 : 400 }}
+              sx={{ cursor: 'pointer', fontWeight: browsePath === '/' ? 700 : 500 }}
             >
-              Root
+              My files
             </Link>
             {segments.map((seg, idx) => {
               const segPath = '/' + segments.slice(0, idx + 1).join('/');
@@ -113,9 +119,11 @@ export function MoveDialog({
                   key={segPath}
                   component="button"
                   underline="hover"
-                  color={isLast ? 'text.primary' : 'inherit'}
+                  type="button"
+                  color={isLast ? 'text.primary' : 'text.secondary'}
+                  aria-current={isLast ? 'location' : undefined}
                   onClick={() => handleNavigate(segPath)}
-                  sx={{ cursor: 'pointer', fontWeight: isLast ? 700 : 400 }}
+                  sx={{ cursor: 'pointer', fontWeight: isLast ? 700 : 500 }}
                 >
                   {seg}
                 </Link>
@@ -127,15 +135,15 @@ export function MoveDialog({
             sx={{
               border: 1,
               borderColor: 'divider',
-              borderRadius: 2,
-              minHeight: 160,
-              maxHeight: 300,
+              borderRadius: '12px',
+              minHeight: 200,
+              maxHeight: { xs: 'none', sm: 320 },
               overflow: 'auto'
             }}
           >
             {loading ? (
               <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 4 }}>
-                <CircularProgress size={24} />
+                <CircularProgress size={24} aria-label="Loading folders" />
               </Stack>
             ) : visibleFolders.length === 0 ? (
               <Typography
@@ -146,14 +154,15 @@ export function MoveDialog({
                 No subfolders here
               </Typography>
             ) : (
-              <List dense disablePadding>
+              <List disablePadding aria-label="Folders">
                 {visibleFolders.map((folder) => (
                   <ListItemButton
                     key={folder.folderId}
                     onClick={() => handleNavigate(folder.path)}
+                    sx={{ borderRadius: 0, minHeight: 48 }}
                   >
-                    <ListItemIcon sx={{ minWidth: 36 }}>
-                      <FolderRoundedIcon sx={{ color: 'warning.main' }} />
+                    <ListItemIcon sx={{ minWidth: 40 }}>
+                      <FolderRoundedIcon sx={{ color: 'folder' }} aria-hidden />
                     </ListItemIcon>
                     <ListItemText primary={folder.name} />
                   </ListItemButton>
@@ -163,12 +172,14 @@ export function MoveDialog({
           </Box>
 
           <Typography variant="body2" color="text.secondary">
-            Destination: <strong>{browsePath}</strong>
+            Move to: <strong>{browsePath === '/' ? 'My files' : `My files${browsePath}`}</strong>
           </Typography>
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="outlined" color="inherit" onClick={onClose}>
+          Cancel
+        </Button>
         <Button
           variant="contained"
           onClick={() => onConfirm(browsePath)}

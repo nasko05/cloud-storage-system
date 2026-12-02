@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { partitionSelection } from '../service/selection';
 import { openInNewTab } from '../utils';
 import type { DriveFile, DriveFolder } from '../types/drive';
+import type { ConfirmFn } from '../components/ConfirmDialog';
 import { deleteFolder } from '../api';
 import {
   getFileDownloadUrl,
@@ -22,6 +23,8 @@ export interface UseDriveActionsInput {
   setError: React.Dispatch<React.SetStateAction<string>>;
   loadFiles: (preserveError?: boolean) => Promise<void>;
   onFileAccess?: (file: DriveFile) => void;
+  /** Asks before anything destructive (the shared confirm dialog). */
+  confirm: ConfirmFn;
 }
 
 export interface UseDriveActionsReturn {
@@ -47,7 +50,8 @@ export function useDriveActions({
   setLoading,
   setError,
   loadFiles,
-  onFileAccess
+  onFileAccess,
+  confirm
 }: UseDriveActionsInput): UseDriveActionsReturn {
 
   async function handleDownload(file: DriveFile): Promise<void> {
@@ -92,9 +96,12 @@ export function useDriveActions({
   }
 
   async function handleDelete(file: DriveFile): Promise<void> {
-    if (!window.confirm(`Delete "${file.filename}"?`)) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: `Delete “${file.filename}”?`,
+      message: 'It will be deleted for you and for everyone it is shared with. This can’t be undone.',
+      danger: true
+    });
+    if (!confirmed) return;
     setLoading(true);
     setError('');
     const result = await deleteFileResult(file.fileId);
@@ -112,9 +119,12 @@ export function useDriveActions({
   }
 
   async function handleDeleteFolder(folder: DriveFolder): Promise<void> {
-    if (!window.confirm(`Delete folder "${folder.name}"? This cannot be undone.`)) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: `Delete folder “${folder.name}”?`,
+      message: 'This can’t be undone.',
+      danger: true
+    });
+    if (!confirmed) return;
     setLoading(true);
     setError('');
 
@@ -134,13 +144,13 @@ export function useDriveActions({
         setError(message);
         return;
       }
-      if (
-        !window.confirm(
-          `"${folder.name}" is not empty. Delete it and everything inside? This cannot be undone.`
-        )
-      ) {
-        return;
-      }
+      const deleteAll = await confirm({
+        title: `“${folder.name}” is not empty`,
+        message: 'Delete the folder and everything inside it? This can’t be undone.',
+        confirmLabel: 'Delete everything',
+        danger: true
+      });
+      if (!deleteAll) return;
       try {
         const result = await deleteFolder(folder.path, true);
         if (result.error) {
@@ -167,6 +177,12 @@ export function useDriveActions({
   }
 
   async function handleBulkDelete(): Promise<void> {
+    const confirmed = await confirm({
+      title: `Delete ${selectedItems.size} items?`,
+      message: 'The selected files and folders will be deleted. This can’t be undone.',
+      danger: true
+    });
+    if (!confirmed) return;
     setLoading(true);
     setError('');
     let failCount = 0;

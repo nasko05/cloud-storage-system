@@ -7,13 +7,11 @@ import {
   CircularProgress,
   Divider,
   Drawer,
-  Fab,
   FormControlLabel,
   IconButton,
   Paper,
   Stack,
   TextField,
-  Tooltip,
   Typography
 } from '@mui/material';
 import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
@@ -28,6 +26,9 @@ import {
 } from '../api';
 
 interface AssistantProps {
+  /** Opened from the top bar's "Organize with AI" button. */
+  open: boolean;
+  onClose: () => void;
   // Called after a plan is applied so the drive view can refresh.
   onApplied: () => void | Promise<void>;
 }
@@ -36,8 +37,7 @@ interface SelectablePending extends AgentPendingAction {
   selected: boolean;
 }
 
-export function Assistant({ onApplied }: AssistantProps): JSX.Element {
-  const [open, setOpen] = useState(false);
+export function Assistant({ open, onClose, onApplied }: AssistantProps): JSX.Element {
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [pending, setPending] = useState<SelectablePending[]>([]);
   const [input, setInput] = useState('');
@@ -113,29 +113,23 @@ export function Assistant({ onApplied }: AssistantProps): JSX.Element {
 
   return (
     <>
-      <Tooltip title="Reorganize with AI">
-        <Fab
-          color="primary"
-          onClick={() => setOpen(true)}
-          aria-label="Open the AI organizer"
-          sx={{ position: 'fixed', bottom: 24, right: 24, zIndex: (theme) => theme.zIndex.drawer + 2 }}
-        >
-          <AutoAwesomeRoundedIcon />
-        </Fab>
-      </Tooltip>
-
       <Drawer
         anchor="right"
         open={open}
-        onClose={() => setOpen(false)}
-        slotProps={{ paper: { sx: { width: { xs: '100%', sm: 400 }, display: 'flex', flexDirection: 'column' } } }}
+        onClose={onClose}
+        slotProps={{
+          paper: {
+            'aria-labelledby': 'assistant-title',
+            sx: { width: { xs: '100%', sm: 400 }, display: 'flex', flexDirection: 'column' }
+          }
+        }}
       >
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', p: 1.5, borderBottom: 1, borderColor: 'divider' }}>
-          <AutoAwesomeRoundedIcon color="primary" />
-          <Typography variant="h6" sx={{ fontWeight: 700, flex: 1 }}>
+          <AutoAwesomeRoundedIcon color="primary" aria-hidden />
+          <Typography id="assistant-title" component="h2" variant="h6" sx={{ fontWeight: 700, flex: 1 }}>
             AI organizer
           </Typography>
-          <IconButton onClick={() => setOpen(false)} aria-label="Close">
+          <IconButton onClick={onClose} aria-label="Close the AI organizer">
             <CloseRoundedIcon />
           </IconButton>
         </Stack>
@@ -222,6 +216,7 @@ export function Assistant({ onApplied }: AssistantProps): JSX.Element {
               maxRows={4}
               size="small"
               placeholder="Ask the assistant to organize your files…"
+              slotProps={{ htmlInput: { 'aria-label': 'Message the AI organizer' } }}
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
@@ -236,7 +231,7 @@ export function Assistant({ onApplied }: AssistantProps): JSX.Element {
               color="primary"
               onClick={() => void handleSend()}
               disabled={loading || input.trim() === ''}
-              aria-label="Send"
+              aria-label="Send message"
             >
               <SendRoundedIcon />
             </IconButton>

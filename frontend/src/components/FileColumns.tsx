@@ -1,60 +1,35 @@
 /**
- * Column definitions for file/folder data grids (grid view + list view).
- * Uses shared cell renderers to avoid duplication.
+ * Column definitions for the list view (folders and files in one DataGrid).
  */
 import React from 'react';
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
-import { Chip, IconButton, Stack, Tooltip, Typography } from '@mui/material';
-import type {
-  GridColDef,
-  GridRenderCellParams,
-  GridSortCellParams
-} from '@mui/x-data-grid';
-import { getExtension } from '../service/fileUtils';
-import type { DriveFile, DriveFolder, DriveListRow } from '../types/drive';
+import { Box, IconButton, Tooltip, Typography } from '@mui/material';
+import MoreVertRoundedIcon from '@mui/icons-material/MoreVertRounded';
+import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
+import PeopleRoundedIcon from '@mui/icons-material/PeopleRounded';
+import type { GridColDef, GridRenderCellParams, GridSortCellParams } from '@mui/x-data-grid';
+import type { DriveListRow, MenuAnchor } from '../types/drive';
 import { formatFileSize } from '../types/drive';
-import { FileItem, FileActions } from './File';
-import { FolderItem } from './Folder';
+import type { ItemTarget } from './itemActions';
+import { FileTypeTile } from './FileTypeTile';
 
-// ---------------------------------------------------------------------------
-// Shared cell renderers
-// ---------------------------------------------------------------------------
-
-function ChipCell({ label }: { label: string }): React.ReactElement {
-  return <Chip label={label} size="small" />;
+export interface ListColumnFactoryInput {
+  onOpenMenu: (anchor: MenuAnchor, target: ItemTarget) => void;
 }
 
-function OutlinedChipCell({ label }: { label: string }): React.ReactElement {
-  return (
-    <Typography variant="body2" color="text.secondary">
-      {label}
-    </Typography>
-  );
+function rowTarget(row: DriveListRow): ItemTarget {
+  return row.type === 'file' ? { type: 'file', file: row.file } : { type: 'folder', folder: row.folder };
 }
 
-function DateChipCell({ date }: { date: string }): React.ReactElement {
-  return (
-    <Typography variant="body2" color="text.secondary">
-      {new Date(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
-    </Typography>
-  );
+function rowName(row: DriveListRow): string {
+  return row.type === 'folder' ? row.folder.name : row.file.filename;
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-interface ListColumnFactoryInput {
-  onDownload: (file: DriveFile) => void;
-  onDelete: (file: DriveFile) => void;
-  onFolderClick: (folder: DriveFolder) => void;
-  onDownloadFolder: (folder: DriveFolder) => void;
-  onDeleteFolder: (folder: DriveFolder) => void;
+function rowDate(row: DriveListRow): string | undefined {
+  return row.type === 'file' ? row.file.createdAt || undefined : row.folder.createdAt;
 }
 
-/** Put folders after files when sorting by size/date/extension. */
-function listRowSortFoldersLast(
+/** Folders sort after files for size/date so they don't interleave. */
+function sortFoldersLast(
   vA: unknown,
   vB: unknown,
   cellParams1: GridSortCellParams<unknown>,
@@ -64,137 +39,131 @@ function listRowSortFoldersLast(
   const rowB = cellParams2.api.getRow(cellParams2.id) as DriveListRow;
   const aIsFolder = rowA?.type === 'folder';
   const bIsFolder = rowB?.type === 'folder';
-  if (aIsFolder && !bIsFolder) return 1;
-  if (!aIsFolder && bIsFolder) return -1;
-  if (aIsFolder && bIsFolder) return 0;
-  const a = vA as number | string | Date;
-  const b = vB as number | string | Date;
+  if (aIsFolder !== bIsFolder) return aIsFolder ? 1 : -1;
+  const a = vA as number | Date | null;
+  const b = vB as number | Date | null;
   if (a == null && b == null) return 0;
   if (a == null) return 1;
   if (b == null) return -1;
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// ---------------------------------------------------------------------------
-// Column factories
-// ---------------------------------------------------------------------------
+function NameCell({ row }: { row: DriveListRow }): React.ReactElement {
+  const name = rowName(row);
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+      {row.type === 'folder' ? <FileTypeTile folder size={32} /> : <FileTypeTile filename={name} size={32} />}
+      <Typography noWrap title={name} sx={{ fontWeight: 600, fontSize: '0.875rem', color: 'text.primary' }}>
+        {name}
+      </Typography>
+      {row.type === 'file' && row.file.isShared && (
+        <Tooltip title="Shared with people">
+          <PeopleRoundedIcon sx={{ fontSize: 16, color: 'text.secondary', flexShrink: 0 }} aria-label="Shared with people" />
+        </Tooltip>
+      )}
+      {row.type === 'file' && row.file.hasPublicLink && (
+        <Tooltip title="Has a public link">
+          <LinkRoundedIcon sx={{ fontSize: 16, color: 'text.secondary', flexShrink: 0 }} aria-label="Has a public link" />
+        </Tooltip>
+      )}
+    </Box>
+  );
+}
+
+function sharingLabel(row: DriveListRow): string {
+  if (row.type === 'folder') return '—';
+  if (row.file.hasPublicLink) return 'Public link';
+  if (row.file.isShared) return 'Shared';
+  return 'Only you';
+}
 
 export class ListColumnsFactory {
-  /** Columns for unified list (folders + files). */
   public static create(input: ListColumnFactoryInput): GridColDef<DriveListRow>[] {
     return [
       {
         field: 'name',
         headerName: 'Name',
         display: 'flex',
-        flex: 1.6,
-        sortable: true,
-        valueGetter: (_value, row) => (row.type === 'folder' ? row.folder.name : row.file.filename),
-        renderCell: (params: GridRenderCellParams<DriveListRow>) =>
-          params.row.type === 'folder'
-            ? <FolderItem folder={params.row.folder} />
-            : <FileItem file={params.row.file} />
+        flex: 1,
+        minWidth: 200,
+        valueGetter: (_value, row) => rowName(row),
+        renderCell: (params: GridRenderCellParams<DriveListRow>) => <NameCell row={params.row} />
       },
       {
-        field: 'extension',
-        headerName: 'Extension',
+        field: 'date',
+        headerName: 'Added',
         display: 'flex',
-        flex: 0.45,
-        sortable: true,
-        valueGetter: (_value, row) => (row.type === 'file' ? getExtension(row.file.filename) ?? '' : ''),
-        sortComparator: listRowSortFoldersLast,
-        renderCell: (params: GridRenderCellParams<DriveListRow>) =>
-          params.row.type === 'file' && params.value
-            ? <ChipCell label={params.value} />
-            : <>{'\u2014'}</>
+        width: 150,
+        type: 'dateTime',
+        valueGetter: (_value, row) => {
+          const date = rowDate(row);
+          return date ? new Date(date) : null;
+        },
+        sortComparator: sortFoldersLast,
+        renderCell: (params: GridRenderCellParams<DriveListRow>) => {
+          const date = rowDate(params.row);
+          return (
+            <Typography variant="body2" color="text.secondary">
+              {date
+                ? new Date(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+                : '—'}
+            </Typography>
+          );
+        }
       },
       {
         field: 'size',
         headerName: 'Size',
         display: 'flex',
-        flex: 0.45,
+        width: 110,
         type: 'number',
+        align: 'left',
+        headerAlign: 'left',
         valueGetter: (_value, row) => (row.type === 'file' ? row.file.size : null),
-        sortComparator: listRowSortFoldersLast,
-        renderCell: (params: GridRenderCellParams<DriveListRow>) =>
-          params.row.type === 'file'
-            ? <OutlinedChipCell label={formatFileSize(params.row.file.size)} />
-            : <>{'\u2014'}</>
+        sortComparator: sortFoldersLast,
+        renderCell: (params: GridRenderCellParams<DriveListRow>) => (
+          <Typography variant="body2" color="text.secondary">
+            {params.row.type === 'file' ? formatFileSize(params.row.file.size) : '—'}
+          </Typography>
+        )
       },
       {
-        field: 'date',
-        headerName: 'Date',
+        field: 'sharing',
+        headerName: 'Sharing',
         display: 'flex',
-        width: 150,
-        type: 'dateTime',
-        valueGetter: (_value, row) => {
-          if (row.type === 'file') return new Date(row.file.createdAt);
-          if (row.type === 'folder' && row.folder.createdAt) return new Date(row.folder.createdAt);
-          return null;
-        },
-        sortComparator: listRowSortFoldersLast,
-        renderCell: (params: GridRenderCellParams<DriveListRow>) => {
-          if (params.row.type === 'file') {
-            return <DateChipCell date={params.row.file.createdAt} />;
-          }
-          if (params.row.type === 'folder' && params.row.folder.createdAt) {
-            return <DateChipCell date={params.row.folder.createdAt} />;
-          }
-          return <>{'\u2014'}</>;
-        }
+        width: 130,
+        valueGetter: (_value, row) => sharingLabel(row),
+        renderCell: (params: GridRenderCellParams<DriveListRow>) => (
+          <Typography variant="body2" color="text.secondary">
+            {sharingLabel(params.row)}
+          </Typography>
+        )
       },
       {
         field: 'actions',
         headerName: 'Actions',
+        renderHeader: () => <Box component="span" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Actions</Box>,
         display: 'flex',
-        width: 160,
+        width: 64,
         sortable: false,
         filterable: false,
         disableColumnMenu: true,
         align: 'right',
         headerAlign: 'right',
-        renderCell: (params: GridRenderCellParams<DriveListRow>) => {
-          if (params.row.type === 'folder') {
-            const folder = params.row.folder;
-            return (
-              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'flex-end' }}>
-                <Tooltip title="Download as ZIP">
-                  <IconButton
-                    size="small"
-                    aria-label="Download folder as ZIP"
-                    onClick={(e: React.MouseEvent) => {
-                      e.stopPropagation();
-                      input.onDownloadFolder(folder);
-                    }}
-                    sx={{ color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
-                  >
-                    <DownloadRoundedIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-                <Tooltip title="Delete folder">
-                  <IconButton
-                    size="small"
-                    aria-label="Delete folder"
-                    onClick={(e: React.MouseEvent) => {
-                      e.stopPropagation();
-                      input.onDeleteFolder(folder);
-                    }}
-                    sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}
-                  >
-                    <DeleteOutlineRoundedIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-              </Stack>
-            );
-          }
-          return (
-            <FileActions
-              file={params.row.file}
-              onDownload={input.onDownload}
-              onDelete={input.onDelete}
-            />
-          );
-        }
+        renderCell: (params: GridRenderCellParams<DriveListRow>) => (
+          <IconButton
+            size="small"
+            aria-label={`More actions for ${rowName(params.row)}`}
+            aria-haspopup="menu"
+            onClick={(event) => {
+              event.stopPropagation();
+              input.onOpenMenu({ kind: 'element', element: event.currentTarget }, rowTarget(params.row));
+            }}
+            sx={{ color: 'text.secondary' }}
+          >
+            <MoreVertRoundedIcon fontSize="small" />
+          </IconButton>
+        )
       }
     ];
   }

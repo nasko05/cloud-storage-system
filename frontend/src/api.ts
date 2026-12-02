@@ -1,6 +1,7 @@
 import { joinPath, normalizePath } from './service/paths';
 import { config } from './config';
 import { getToken } from './auth';
+import type { SearchResults } from './types/drive';
 
 interface ApiBody {
   [key: string]: unknown;
@@ -152,6 +153,13 @@ interface V2ChildFile {
 }
 
 type V2FolderChild = V2ChildFolder | V2ChildFile;
+
+interface V2SearchResponse {
+  query?: string;
+  folders?: Array<V2ChildFolder & { path?: string }>;
+  files?: Array<V2ChildFile & { folderPath?: string }>;
+  truncated?: boolean;
+}
 
 interface V2InboundShareItem {
   fileId?: string;
@@ -373,6 +381,43 @@ export const listFiles = async (folder?: string): Promise<ListFilesResult> => {
     });
 
   return { files, folders };
+};
+
+/**
+ * Name search across the whole drive (GET /v2/search). Folder paths come back
+ * slash-joined from the root, in the same shape `listFiles` uses, so results
+ * can be opened directly; they also warm the path -> id cache.
+ */
+export const searchDrive = async (query: string, limit = 20): Promise<SearchResults> => {
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  const data = await DriveApiClient.authRequest<V2SearchResponse>(`/v2/search?${params.toString()}`, 'GET');
+
+  const folders = (data.folders ?? [])
+    .filter((item) => Boolean(item.folderId) && Boolean(item.name) && typeof item.path === 'string')
+    .map((item) => {
+      const path = normalizePath(item.path);
+      folderPathCache.set(path, item.folderId as string);
+      return {
+        folderId: item.folderId as string,
+        name: item.name as string,
+        path,
+        createdAt: item.createdAt
+      };
+    });
+
+  const files = (data.files ?? [])
+    .filter((item) => Boolean(item.fileId) && Boolean(item.filename))
+    .map((item) => ({
+      fileId: item.fileId as string,
+      filename: item.filename as string,
+      size: Number(item.size ?? 0),
+      createdAt: (item.createdAt || item.updatedAt || '') as string,
+      isShared: Boolean(item.isShared),
+      hasPublicLink: Boolean(item.hasPublicLink),
+      folderPath: item.folderPath ? normalizePath(item.folderPath) : ''
+    }));
+
+  return { folders, files, truncated: Boolean(data.truncated) };
 };
 
 export const createFolder = async (folderName: string, path?: string): Promise<CreateFolderResult> => {
