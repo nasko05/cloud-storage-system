@@ -203,3 +203,59 @@ def test_replayed_assertion_rejected(client):
     # Replaying the same assertion fails the sign-count (clone) check.
     replay = client.post("/v2/auth/passkey/login/verify", json=payload)
     assert replay.status_code == 401
+
+
+# --- Listing and removing passkeys -------------------------------------------
+
+def test_list_passkeys_returns_only_the_users_own(client):
+    token, _, _ = register_and_login(client)
+    other_token, _, _ = register_and_login(client)
+    phone, laptop = SoftWebauthnDevice(), SoftWebauthnDevice()
+    assert _register_passkey(client, token, phone, name="iPhone · Safari").status_code == 201
+    assert _register_passkey(client, token, laptop, name="Mac · Firefox").status_code == 201
+    assert _register_passkey(client, other_token, SoftWebauthnDevice()).status_code == 201
+
+    resp = client.get("/v2/auth/passkey", headers=auth_header(token))
+    assert resp.status_code == 200
+    passkeys = resp.json()["passkeys"]
+    assert [p["name"] for p in passkeys] == ["iPhone · Safari", "Mac · Firefox"]
+    assert passkeys[0]["credentialId"] == _b64(phone.credential_id)
+    assert passkeys[0]["createdAt"] is not None
+    assert passkeys[0]["lastUsedAt"] is None
+
+    # Signing in records when the passkey was last used.
+    assert _login_passkey(client, phone).status_code == 200
+    used = client.get("/v2/auth/passkey", headers=auth_header(token)).json()["passkeys"]
+    assert used[0]["lastUsedAt"] is not None
+
+
+def test_delete_passkey_stops_it_signing_in(client):
+    token, _, _ = register_and_login(client)
+    device = SoftWebauthnDevice()
+    _register_passkey(client, token, device)
+    passkey_id = client.get("/v2/auth/passkey", headers=auth_header(token)).json()["passkeys"][0]["id"]
+
+    resp = client.delete(f"/v2/auth/passkey/{passkey_id}", headers=auth_header(token))
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": True, "id": passkey_id}
+    assert client.get("/v2/auth/passkey", headers=auth_header(token)).json()["passkeys"] == []
+    assert _login_passkey(client, device).status_code == 401
+
+    # Once removed, the same authenticator can be registered again.
+    assert _register_passkey(client, token, SoftWebauthnDevice()).status_code == 201
+
+
+def test_cannot_delete_another_users_passkey(client):
+    owner, _, _ = register_and_login(client)
+    _register_passkey(client, owner, SoftWebauthnDevice())
+    passkey_id = client.get("/v2/auth/passkey", headers=auth_header(owner)).json()["passkeys"][0]["id"]
+
+    intruder, _, _ = register_and_login(client)
+    assert client.delete(f"/v2/auth/passkey/{passkey_id}", headers=auth_header(intruder)).status_code == 404
+    assert client.delete("/v2/auth/passkey/does-not-exist", headers=auth_header(owner)).status_code == 404
+    assert len(client.get("/v2/auth/passkey", headers=auth_header(owner)).json()["passkeys"]) == 1
+
+
+def test_listing_and_deleting_passkeys_require_auth(client):
+    assert client.get("/v2/auth/passkey").status_code == 401
+    assert client.delete("/v2/auth/passkey/anything").status_code == 401

@@ -129,6 +129,18 @@ class AgentApplyRequest(BaseModel):
 # (download URLs, archive status) stay hand-assembled in their routers.
 
 
+class PasskeyOut(BaseModel):
+    id: str
+    credentialId: str
+    name: str | None
+    createdAt: str | None
+    lastUsedAt: str | None
+
+
+class PasskeyListOut(BaseModel):
+    passkeys: list[PasskeyOut]
+
+
 class MessageOut(BaseModel):
     message: str
 
