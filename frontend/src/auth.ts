@@ -83,9 +83,14 @@ export const loginWithPasskey = async (): Promise<string> => {
   return result.token;
 };
 
-export const logout = (): void => {
+/** Forget the locally stored session (token + email). */
+const clearStoredSession = (): void => {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(EMAIL_KEY);
+};
+
+export const logout = (): void => {
+  clearStoredSession();
   // Best-effort: also clear the shared SSO cookie so the co-hosted editor is
   // signed out too. Fire-and-forget — local state is cleared regardless.
   void fetch(`${config.apiEndpoint}/v2/auth/logout`, {
@@ -94,7 +99,60 @@ export const logout = (): void => {
   }).catch(() => undefined);
 };
 
-export const getToken = async (): Promise<string | null> => localStorage.getItem(TOKEN_KEY);
+// ---------------------------------------------------------------------------
+// Session validity
+// ---------------------------------------------------------------------------
+
+/** Treat a token this close to expiry as already expired, so a request never
+ *  goes out with a token that dies in flight. */
+const EXPIRY_SKEW_SECONDS = 30;
+
+/** Dispatched on `window` when the session ends without the user signing out
+ *  (the token expired, or the server rejected it with 401). */
+export const SESSION_EXPIRED_EVENT = 'drive:session-expired';
+
+/** The `exp` claim (seconds since the epoch) of a JWT, or null if unreadable.
+ *  Only decodes the payload; the server is what verifies the signature. */
+export function tokenExpiry(token: string): number | null {
+  const payload = token.split('.')[1];
+  if (!payload) return null;
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const claims = JSON.parse(atob(padded)) as { exp?: unknown };
+    return typeof claims.exp === 'number' ? claims.exp : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `token` is present and not (about to be) expired. */
+export function isTokenUsable(token: string | null, nowMs: number = Date.now()): token is string {
+  if (!token) return false;
+  const exp = tokenExpiry(token);
+  if (exp === null) return false;
+  return exp - EXPIRY_SKEW_SECONDS > nowMs / 1000;
+}
+
+/**
+ * The stored token if it is still usable. An expired or malformed token is
+ * cleared, so the app opens on the sign-in page instead of a session that
+ * fails on its first request.
+ */
+export const getStoredSession = (): string | null => {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (isTokenUsable(token)) return token;
+  if (token) clearStoredSession();
+  return null;
+};
+
+/** End the session locally and tell the app to show the sign-in page. */
+export const expireSession = (): void => {
+  clearStoredSession();
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+};
+
+export const getToken = async (): Promise<string | null> => getStoredSession();
 
 /** The signed-in account's email, if the sign-in flow recorded one. */
 export const getEmail = (): string | null => localStorage.getItem(EMAIL_KEY);

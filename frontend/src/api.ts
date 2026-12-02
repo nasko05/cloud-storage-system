@@ -1,6 +1,6 @@
 import { joinPath, normalizePath } from './service/paths';
 import { config } from './config';
-import { getToken } from './auth';
+import { expireSession, getToken } from './auth';
 import type { SearchResults } from './types/drive';
 
 interface ApiBody {
@@ -242,6 +242,9 @@ class DriveApiClient {
 
     const resp = await fetch(`${config.apiEndpoint}${endpoint}`, init);
     if (resp.status === 401) {
+      // Only an authenticated call proves the session is gone; a public
+      // endpoint answering 401 (e.g. a wrong link password) must not sign out.
+      if (auth) expireSession();
       throw new Error('Session expired. Please log in again.');
     }
 
