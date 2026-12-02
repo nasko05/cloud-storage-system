@@ -43,14 +43,19 @@ from ..deps import CurrentUser, get_current_user, get_db
 from ..errors import ApiError
 from ..models import User, WebAuthnCredential
 from ..ratelimit import login_rate_limiter
-from ..schemas import PasskeyLoginVerifyRequest, PasskeyRegisterVerifyRequest
+from ..schemas import (
+    PasskeyListOut,
+    PasskeyLoginVerifyRequest,
+    PasskeyOut,
+    PasskeyRegisterVerifyRequest,
+)
 from ..security import (
     create_access_token,
     create_signed_token,
     verify_signed_token,
 )
 from ..sso import set_sso_cookie
-from ..utils import now_utc
+from ..utils import iso, now_utc
 
 router = APIRouter(prefix="/v2/auth/passkey", tags=["auth"])
 
@@ -253,3 +258,43 @@ def login_verify(
         "userId": user.id,
         "email": user.email,
     }
+
+
+# --- Managing a user's passkeys -------------------------------------------
+
+@router.get("")
+def list_passkeys(
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+) -> dict:
+    """The signed-in user's passkeys, oldest first. ``credentialId`` is the
+    public WebAuthn credential id, so a browser can recognise its own."""
+    creds = sorted(_user_credentials(db, user.id), key=lambda c: (c.created_at, c.id))
+    return PasskeyListOut(
+        passkeys=[
+            PasskeyOut(
+                id=c.id,
+                credentialId=c.credential_id,
+                name=c.name,
+                createdAt=iso(c.created_at),
+                lastUsedAt=iso(c.last_used_at),
+            )
+            for c in creds
+        ]
+    ).model_dump()
+
+
+@router.delete("/{passkey_id}")
+def delete_passkey(
+    passkey_id: str,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+) -> dict:
+    """Remove one of the user's passkeys. Another user's id answers 404, so the
+    API never confirms that a guessed id exists. Password sign-in is unaffected."""
+    cred = db.get(WebAuthnCredential, passkey_id)
+    if cred is None or cred.user_id != user.id:
+        raise ApiError(404, "Passkey not found")
+    db.delete(cred)
+    db.flush()
+    return {"deleted": True, "id": passkey_id}

@@ -49,22 +49,152 @@ export const login = async (email: string, password: string): Promise<string> =>
 export const passkeySupported = (): boolean =>
   typeof window !== 'undefined' && !!window.PublicKeyCredential;
 
+// ---------------------------------------------------------------------------
+// Passkeys
+// ---------------------------------------------------------------------------
+
+/** A passkey registered to the signed-in account (GET /v2/auth/passkey). */
+export interface Passkey {
+  id: string;
+  /** The public WebAuthn credential id (base64url), matched against this device. */
+  credentialId: string;
+  name: string | null;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+}
+
+/** Thrown when this device's authenticator already holds a passkey for the account. */
+export class PasskeyAlreadyOnDeviceError extends Error {
+  constructor() {
+    super(
+      'This device already has a passkey for your account. To add another, open Personal Drive on a different device or use a security key.'
+    );
+    this.name = 'PasskeyAlreadyOnDeviceError';
+  }
+}
+
 /**
- * Register a new passkey for the currently logged-in user. Requires the active
- * access token because the credential is bound to the authenticated account.
+ * Which passkey (credential id) this browser is known to hold, per account
+ * email. 'present' means the authenticator refused a duplicate, so it holds one
+ * of the account's passkeys but we don't know which.
  */
-export const registerPasskey = async (token: string, name?: string): Promise<void> => {
+const DEVICE_PASSKEY_KEY = 'drive.devicePasskeys';
+type DevicePasskeyMap = Record<string, string>;
+
+function readDevicePasskeys(): DevicePasskeyMap {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DEVICE_PASSKEY_KEY) ?? '{}') as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as DevicePasskeyMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDevicePasskey(email: string, credentialId: string | null): void {
+  const map = readDevicePasskeys();
+  const key = email.toLowerCase();
+  if (credentialId) map[key] = credentialId;
+  else delete map[key];
+  localStorage.setItem(DEVICE_PASSKEY_KEY, JSON.stringify(map));
+}
+
+/** The credential id of the passkey on this device for `email`, 'present' if
+ *  one exists but is unidentified, or null if none is known. */
+export function devicePasskeyFor(email: string | null): string | null {
+  if (!email) return null;
+  return readDevicePasskeys()[email.toLowerCase()] ?? null;
+}
+
+/** A readable default name for a passkey made here, e.g. "iPhone · Safari". */
+export function describeThisDevice(userAgent: string = navigator.userAgent): string {
+  const device = /iPhone/.test(userAgent)
+    ? 'iPhone'
+    : /iPad/.test(userAgent)
+      ? 'iPad'
+      : /Android/.test(userAgent)
+        ? 'Android'
+        : /Mac OS X|Macintosh/.test(userAgent)
+          ? 'Mac'
+          : /Windows/.test(userAgent)
+            ? 'Windows'
+            : /CrOS/.test(userAgent)
+              ? 'Chromebook'
+              : /Linux/.test(userAgent)
+                ? 'Linux'
+                : 'This device';
+  const browser = /Edg\//.test(userAgent)
+    ? 'Edge'
+    : /Firefox\/|FxiOS/.test(userAgent)
+      ? 'Firefox'
+      : /CriOS|Chrome\//.test(userAgent)
+        ? 'Chrome'
+        : /Safari\//.test(userAgent)
+          ? 'Safari'
+          : '';
+  return browser ? `${device} · ${browser}` : device;
+}
+
+async function passkeyRequest<T>(method: 'GET' | 'DELETE', path: string, token: string): Promise<T> {
+  const resp = await fetch(`${config.apiEndpoint}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const data = (await resp.json().catch(() => ({}))) as T & { error?: string };
+  if (!resp.ok) {
+    throw new Error(data.error || `Request failed with status ${resp.status}`);
+  }
+  return data;
+}
+
+/** The signed-in account's passkeys, oldest first. */
+export const listPasskeys = async (token: string): Promise<Passkey[]> =>
+  (await passkeyRequest<{ passkeys: Passkey[] }>('GET', '/v2/auth/passkey', token)).passkeys;
+
+/** Remove one of the account's passkeys (password sign-in is unaffected). */
+export const deletePasskey = async (token: string, passkey: Passkey, email: string | null): Promise<void> => {
+  await passkeyRequest('DELETE', `/v2/auth/passkey/${encodeURIComponent(passkey.id)}`, token);
+  const onDevice = email ? devicePasskeyFor(email) : null;
+  // 'present' means we never learned which passkey this device holds; the one
+  // just removed may have been it, so let the device try adding again.
+  if (email && (onDevice === passkey.credentialId || onDevice === 'present')) {
+    writeDevicePasskey(email, null);
+  }
+};
+
+/**
+ * Register a new passkey for the signed-in account on this device. Requires
+ * the access token because the credential is bound to the authenticated
+ * account. Throws PasskeyAlreadyOnDeviceError when this device already has one.
+ */
+export const registerPasskey = async (
+  token: string,
+  email: string | null,
+  name: string = describeThisDevice()
+): Promise<void> => {
   const start = await authRequest<PasskeyOptions>(
     '/v2/auth/passkey/register/options',
     {},
     token
   );
-  const credential = await startRegistration({ optionsJSON: start.options as never });
+  let credential: Awaited<ReturnType<typeof startRegistration>>;
+  try {
+    credential = await startRegistration({ optionsJSON: start.options as never });
+  } catch (err) {
+    // The server lists the account's existing passkeys as excluded; an
+    // authenticator that holds one of them refuses to make a duplicate.
+    const code = (err as { code?: string }).code;
+    if (code === 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED' || (err as Error).name === 'InvalidStateError') {
+      if (email && !devicePasskeyFor(email)) writeDevicePasskey(email, 'present');
+      throw new PasskeyAlreadyOnDeviceError();
+    }
+    throw err;
+  }
   await authRequest(
     '/v2/auth/passkey/register/verify',
     { credential, challengeToken: start.challengeToken, name },
     token
   );
+  if (email) writeDevicePasskey(email, credential.id);
 };
 
 /**
@@ -79,7 +209,11 @@ export const loginWithPasskey = async (): Promise<string> => {
     { credential, challengeToken: start.challengeToken }
   );
   localStorage.setItem(TOKEN_KEY, result.token);
-  if (result.email) localStorage.setItem(EMAIL_KEY, result.email);
+  if (result.email) {
+    localStorage.setItem(EMAIL_KEY, result.email);
+    // Signing in with it proves this device holds that passkey.
+    writeDevicePasskey(result.email, credential.id);
+  }
   return result.token;
 };
 

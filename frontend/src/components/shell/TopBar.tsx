@@ -30,7 +30,8 @@ export interface TopBarProps {
   onOpenFile: (file: SearchFileHit) => void;
   /** Omit when the server has no assistant configured. */
   onOpenAssistant?: () => void;
-  onAddPasskey?: () => void;
+  /** Opens the passkeys dialog (list, add, remove). */
+  onManagePasskeys?: () => void;
   onLogout: () => void;
   personalAreaUrl?: string;
 }
@@ -49,7 +50,7 @@ export function TopBar({
   onOpenFolder,
   onOpenFile,
   onOpenAssistant,
-  onAddPasskey,
+  onManagePasskeys,
   onLogout,
   personalAreaUrl
 }: TopBarProps): React.ReactElement {
@@ -162,17 +163,17 @@ export function TopBar({
             <ListItemText>Open My Space</ListItemText>
           </MenuItem>
         )}
-        {onAddPasskey && (
+        {onManagePasskeys && (
           <MenuItem
             onClick={() => {
               setAccountAnchor(null);
-              onAddPasskey();
+              onManagePasskeys();
             }}
           >
             <ListItemIcon>
               <KeyRoundedIcon fontSize="small" aria-hidden />
             </ListItemIcon>
-            <ListItemText>Add a passkey</ListItemText>
+            <ListItemText>Passkeys</ListItemText>
           </MenuItem>
         )}
         <MenuItem

@@ -18,8 +18,6 @@ import {
   getEmail,
   getStoredSession,
   logout,
-  passkeySupported,
-  registerPasskey,
   SESSION_EXPIRED_EVENT,
   tokenExpiry
 } from './auth';
@@ -62,6 +60,7 @@ import { UploadDropOverlay } from './components/UploadDropOverlay';
 import { SelectionBar } from './components/SelectionBar';
 import { DriveToolbar, type SortKey, type ViewMode } from './components/DriveToolbar';
 import { NewFolderDialog } from './components/NewFolderDialog';
+import { PasskeysDialog } from './components/PasskeysDialog';
 import { RecentFilesView } from './components/RecentFilesView';
 import { SharedWithMeView } from './components/SharedWithMeView';
 import { TopBar } from './components/shell/TopBar';
@@ -157,6 +156,7 @@ function App(): React.JSX.Element {
   // --- AI assistant (server is the source of truth for availability) ---
   const [assistantConfigured, setAssistantConfigured] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [passkeysOpen, setPasskeysOpen] = useState(false);
 
   // --- Drive state ---
   const [files, setFiles] = useState<DriveFile[]>([]);
@@ -361,6 +361,7 @@ function App(): React.JSX.Element {
     setPreviewFile(null);
     setShareTarget(null);
     setAssistantOpen(false);
+    setPasskeysOpen(false);
   }, []);
 
   const handleLogout = (): void => {
@@ -389,17 +390,6 @@ function App(): React.JSX.Element {
       window.clearTimeout(timer);
     };
   }, [token, resetSession]);
-
-  const handleAddPasskey = async (): Promise<void> => {
-    if (!token) return;
-    setError('');
-    try {
-      await registerPasskey(token);
-      setToast('Passkey added. You can now sign in with it.');
-    } catch (caughtError: unknown) {
-      setError(caughtError instanceof Error ? caughtError.message : 'Could not add passkey');
-    }
-  };
 
   // =========================================================================
   // Create folder
@@ -657,7 +647,7 @@ function App(): React.JSX.Element {
         onOpenFolder={openFolderPath}
         onOpenFile={handleOpenSearchFile}
         onOpenAssistant={assistantConfigured ? () => setAssistantOpen(true) : undefined}
-        onAddPasskey={passkeySupported() ? () => void handleAddPasskey() : undefined}
+        onManagePasskeys={() => setPasskeysOpen(true)}
         onLogout={handleLogout}
         personalAreaUrl={config.personalAreaUrl}
       />
@@ -929,6 +919,8 @@ function App(): React.JSX.Element {
         onDownload={handleDownload}
         onShare={(file) => setShareTarget({ type: 'file', file })}
       />
+
+      <PasskeysDialog open={passkeysOpen} onClose={() => setPasskeysOpen(false)} token={token} email={email} />
 
       <SuccessToast message={toast} onClose={() => setToast('')} />
 
