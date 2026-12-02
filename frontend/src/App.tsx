@@ -70,6 +70,7 @@ import { MobileNav } from './components/shell/MobileNav';
 import { useConfirm } from './components/ConfirmDialog';
 import { getItemActions, itemId, itemName, type ItemActionKey, type ItemTarget } from './components/itemActions';
 import { useSelection } from './hooks/useSelection';
+import { useStableViewport } from './hooks/useStableViewport';
 import { useDriveActions } from './hooks/useDriveActions';
 import { useUploadManager } from './hooks/useUploadManager';
 import { useFileAccessHistory, type FileAccessRecord } from './hooks/useFileAccessHistory';
@@ -188,6 +189,8 @@ function App(): React.JSX.Element {
   const [sharedLoading, setSharedLoading] = useState(false);
 
   const { recentFiles, recordFileAccess, removeFileAccess } = useFileAccessHistory();
+  // Undo iOS leaving the page panned after the keyboard closes (signed-in shell only).
+  useStableViewport(token !== null);
   const { selectedItems, setSelectedItems, handleGridSelectionChange, handleListSelectionChange } =
     useSelection(currentPath);
 
@@ -627,7 +630,9 @@ function App(): React.JSX.Element {
   );
 
   return (
-    <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
+    // Pinned to the window rather than sized with 100dvh: the page itself never
+    // scrolls, so mobile browsers can't leave the shell shifted up.
+    <Box sx={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
       <Link
         href="#main-content"
         sx={{
@@ -666,7 +671,8 @@ function App(): React.JSX.Element {
             borderRight: 1,
             borderColor: 'divider',
             bgcolor: 'background.paper',
-            overflowY: 'auto'
+            overflowY: 'auto',
+            overscrollBehavior: 'contain'
           }}
         >
           {sidebar}
@@ -684,7 +690,8 @@ function App(): React.JSX.Element {
           component="main"
           id="main-content"
           tabIndex={-1}
-          sx={{ flex: 1, minWidth: 0, overflowY: 'auto', outline: 'none' }}
+          // `contain`: reaching the end of the list doesn't scroll / rubber-band the page.
+          sx={{ flex: 1, minWidth: 0, overflowY: 'auto', overscrollBehavior: 'contain', outline: 'none' }}
         >
           <Stack spacing={2.5} sx={{ px: { xs: 2, md: 4 }, pt: 3, pb: { xs: 14, md: 6 }, maxWidth: 1600, mx: 'auto' }}>
             <Box sx={{ display: 'flex', alignItems: 'flex-end', flexWrap: 'wrap', gap: 1.5 }}>
