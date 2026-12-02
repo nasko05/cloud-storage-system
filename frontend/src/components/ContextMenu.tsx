@@ -1,148 +1,136 @@
 import React from 'react';
 import {
+  Box,
   Divider,
+  Drawer,
+  List,
+  ListItem,
+  ListItemButton,
   ListItemIcon,
   ListItemText,
   Menu,
-  MenuItem
+  MenuItem,
+  Typography,
+  useMediaQuery
 } from '@mui/material';
-import EditRoundedIcon from '@mui/icons-material/EditRounded';
-import DriveFileMoveRoundedIcon from '@mui/icons-material/DriveFileMoveRounded';
-import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
-import ShareRoundedIcon from '@mui/icons-material/ShareRounded';
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded';
-import type { ContextMenuTarget, ContextMenuPosition } from '../types/drive';
-import { previewKind } from '../service/fileUtils';
-
+import { useTheme } from '@mui/material/styles';
+import type { MenuAnchor } from '../types/drive';
+import type { ItemAction, ItemActionKey } from './itemActions';
+import { ItemActionIcon } from './ItemActionIcon';
 
 export interface ContextMenuProps {
-  target: ContextMenuTarget;
-  position: ContextMenuPosition | null;
-  /** Number of selected items (show bulk label when > 1). */
-  selectedCount?: number;
-  /** Show Download item (single file or bulk ZIP). */
-  showDownload?: boolean;
-  /** Label for Download item: "Download" or "Download as ZIP (N items)". */
-  downloadLabel?: string;
+  /** Where the menu opens: at the pointer (right-click) or under a ⋯ button. */
+  anchor: MenuAnchor | null;
+  actions: ItemAction[];
+  /** Shown as the heading of the phone action sheet. */
+  title?: string;
+  subtitle?: string;
+  onAction: (key: ItemActionKey) => void;
   onClose: () => void;
-  onPreview: () => void;
-  onRename: () => void;
-  onMoveTo: () => void;
-  onDownload: () => void;
-  onShare: () => void;
-  onDelete: () => void;
 }
 
+/**
+ * Item actions as a menu on larger screens and as a bottom sheet on phones
+ * (where right-click and small menus are awkward). Both close before the
+ * action runs so focus returns to the opener first.
+ */
 export function ContextMenu({
-  target,
-  position,
-  selectedCount = 0,
-  showDownload = false,
-  downloadLabel = 'Download',
-  onClose,
-  onPreview,
-  onRename,
-  onMoveTo,
-  onDownload,
-  onShare,
-  onDelete
-}: ContextMenuProps): React.ReactElement | null {
-  const open = target !== null && position !== null;
-  const isBulk = selectedCount > 1;
-  const isFile = target?.type === 'file';
-  // Only offer "Preview" for a single file the in-app viewer can actually open.
-  const isPreviewable =
-    !isBulk && target?.type === 'file' && previewKind(target.file.filename) !== null;
+  anchor,
+  actions,
+  title,
+  subtitle,
+  onAction,
+  onClose
+}: ContextMenuProps): React.ReactElement {
+  const theme = useTheme();
+  const asSheet = useMediaQuery(theme.breakpoints.down('sm'));
+  const open = anchor !== null && actions.length > 0;
+
+  const run = (key: ItemActionKey): void => {
+    onClose();
+    onAction(key);
+  };
+
+  if (asSheet) {
+    return (
+      <Drawer
+        anchor="bottom"
+        open={open}
+        onClose={onClose}
+        slotProps={{
+          paper: {
+            'aria-label': title ? `Actions for ${title}` : 'Actions',
+            sx: { borderTopLeftRadius: 24, borderTopRightRadius: 24, pb: 2 }
+          }
+        }}
+      >
+        <Box aria-hidden sx={{ width: 40, height: 4, borderRadius: 999, bgcolor: 'borderStrong', mx: 'auto', mt: 1.5, mb: 1 }} />
+        {title && (
+          <Box sx={{ px: 2.5, pb: 1.5, borderBottom: 1, borderColor: 'divider' }}>
+            <Typography component="h2" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>
+              {title}
+            </Typography>
+            {subtitle && (
+              <Typography variant="body2" color="text.secondary">
+                {subtitle}
+              </Typography>
+            )}
+          </Box>
+        )}
+        <List sx={{ pt: 1 }}>
+          {actions.map((action) => (
+            <React.Fragment key={action.key}>
+              {/* A border, not a <Divider>: a separator role inside the <ul> breaks list semantics. */}
+              <ListItem
+                disablePadding
+                sx={action.dividerBefore ? { mt: 1, pt: 1, borderTop: 1, borderColor: 'divider' } : undefined}
+              >
+                <ListItemButton
+                  onClick={() => run(action.key)}
+                  sx={{ minHeight: 56, borderRadius: 0, px: 2.5, color: action.danger ? 'error.main' : 'text.primary' }}
+                >
+                  <ListItemIcon sx={{ minWidth: 44, color: action.danger ? 'error.main' : 'text.secondary' }}>
+                    <ItemActionIcon action={action.key} fontSize="medium" />
+                  </ListItemIcon>
+                  <ListItemText primary={action.label} slotProps={{ primary: { sx: { fontSize: '1rem' } } }} />
+                </ListItemButton>
+              </ListItem>
+            </React.Fragment>
+          ))}
+        </List>
+      </Drawer>
+    );
+  }
 
   return (
     <Menu
       open={open}
       onClose={onClose}
-      anchorReference="anchorPosition"
-      anchorPosition={position ? { top: position.mouseY, left: position.mouseX } : undefined}
-      slotProps={{
-        paper: {
-          sx: { minWidth: 180, borderRadius: 2 }
-        }
-      }}
+      {...(anchor?.kind === 'element'
+        ? {
+            anchorEl: anchor.element,
+            anchorOrigin: { vertical: 'bottom', horizontal: 'right' } as const,
+            transformOrigin: { vertical: 'top', horizontal: 'right' } as const
+          }
+        : {
+            anchorReference: 'anchorPosition' as const,
+            anchorPosition: anchor?.kind === 'point' ? { top: anchor.y, left: anchor.x } : undefined
+          })}
+      slotProps={{ paper: { sx: { minWidth: 220 } } }}
     >
-      {isPreviewable && (
+      {actions.flatMap((action) => [
+        ...(action.dividerBefore ? [<Divider key={`${action.key}-divider`} />] : []),
         <MenuItem
-          onClick={() => {
-            onClose();
-            onPreview();
-          }}
+          key={action.key}
+          onClick={() => run(action.key)}
+          sx={action.danger ? { color: 'error.main' } : undefined}
         >
-          <ListItemIcon>
-            <VisibilityRoundedIcon fontSize="small" />
+          <ListItemIcon sx={action.danger ? { color: 'error.main' } : undefined}>
+            <ItemActionIcon action={action.key} />
           </ListItemIcon>
-          <ListItemText>Preview</ListItemText>
+          <ListItemText>{action.label}</ListItemText>
         </MenuItem>
-      )}
-      {!isBulk && (
-        <MenuItem
-          onClick={() => {
-            onClose();
-            onRename();
-          }}
-        >
-          <ListItemIcon>
-            <EditRoundedIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText>Rename</ListItemText>
-        </MenuItem>
-      )}
-      <MenuItem
-        onClick={() => {
-          onClose();
-          onMoveTo();
-        }}
-      >
-        <ListItemIcon>
-          <DriveFileMoveRoundedIcon fontSize="small" />
-        </ListItemIcon>
-        <ListItemText>{isBulk ? `Move ${selectedCount} items...` : 'Move to...'}</ListItemText>
-      </MenuItem>
-      {showDownload && (
-        <MenuItem
-          onClick={() => {
-            onClose();
-            onDownload();
-          }}
-        >
-          <ListItemIcon>
-            <DownloadRoundedIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText>{downloadLabel}</ListItemText>
-        </MenuItem>
-      )}
-      {isFile && !isBulk && (
-        <MenuItem
-          onClick={() => {
-            onClose();
-            onShare();
-          }}
-        >
-          <ListItemIcon>
-            <ShareRoundedIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText>Share</ListItemText>
-        </MenuItem>
-      )}
-      <Divider />
-      <MenuItem
-        onClick={() => {
-          onClose();
-          onDelete();
-        }}
-        sx={{ color: 'error.main' }}
-      >
-        <ListItemIcon>
-          <DeleteOutlineRoundedIcon fontSize="small" color="error" />
-        </ListItemIcon>
-        <ListItemText>{isBulk ? `Delete ${selectedCount} items` : 'Delete'}</ListItemText>
-      </MenuItem>
+      ])}
     </Menu>
   );
 }

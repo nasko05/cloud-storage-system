@@ -1,5 +1,10 @@
-import React from 'react';
-import { Box, Chip, IconButton, LinearProgress, Paper, Stack, Typography } from '@mui/material';
+import React, { useState } from 'react';
+import { Box, Button, IconButton, LinearProgress, Paper, Stack, Tooltip, Typography } from '@mui/material';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import ExpandLessRoundedIcon from '@mui/icons-material/ExpandLessRounded';
+import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
+import ErrorRoundedIcon from '@mui/icons-material/ErrorRounded';
 import type { UploadItemProgress, UploadStats } from '../hooks/useUploadManager';
 
 interface UploadProgressPanelProps {
@@ -7,100 +12,121 @@ interface UploadProgressPanelProps {
   uploadStats: UploadStats;
   isUploading: boolean;
   onCancelUpload: () => void;
+  /** Hide the tray once an upload has finished. */
+  onDismiss: () => void;
 }
 
+const STATUS_LABEL: Record<string, string> = {
+  queued: 'Waiting',
+  uploading: 'Uploading',
+  completed: 'Done',
+  failed: 'Failed',
+  canceled: 'Canceled'
+};
+
+/** Bottom-right upload tray: overall progress, per-file status, cancel / minimise. */
 export function UploadProgressPanel({
   uploadItems,
   uploadStats,
   isUploading,
-  onCancelUpload
+  onCancelUpload,
+  onDismiss
 }: UploadProgressPanelProps): React.ReactElement | null {
+  const [collapsed, setCollapsed] = useState(false);
   if (uploadItems.length === 0) return null;
+
+  const { completedCount, totalCount, failedCount, percent } = uploadStats;
+  const title = isUploading
+    ? `Uploading ${Math.min(completedCount + 1, totalCount)} of ${totalCount}`
+    : failedCount > 0
+      ? `${completedCount} uploaded, ${failedCount} failed`
+      : `${completedCount} ${completedCount === 1 ? 'upload' : 'uploads'} complete`;
 
   return (
     <Paper
+      component="aside"
+      aria-label="Uploads"
       elevation={0}
       sx={{
-        borderRadius: '16px',
-        boxShadow: '0 1px 3px rgba(18, 22, 39, 0.06), 0 10px 30px rgba(18, 22, 39, 0.05)',
-        px: 2,
-        py: 1.5
+        position: 'fixed',
+        zIndex: (t) => t.zIndex.snackbar - 1,
+        right: { xs: 8, sm: 24 },
+        left: { xs: 8, sm: 'auto' },
+        bottom: { xs: 152, md: 24 },
+        width: { sm: 360 },
+        p: 1.75,
+        border: 1,
+        borderColor: 'divider',
+        boxShadow: 'var(--drive-shadow-3)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1.25
       }}
     >
-      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-          Upload progress
+      <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+        <Typography role="status" aria-live="polite" sx={{ fontWeight: 600, flex: 1, minWidth: 0 }} noWrap>
+          {title}
         </Typography>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <Chip
+        {isUploading && (
+          <Button size="small" color="inherit" onClick={onCancelUpload} sx={{ color: 'text.secondary' }}>
+            Cancel all
+          </Button>
+        )}
+        <Tooltip title={collapsed ? 'Show files' : 'Hide files'}>
+          <IconButton
             size="small"
-            label={`${uploadStats.completedCount}/${uploadStats.totalCount} complete`}
-            color={uploadStats.failedCount > 0 ? 'error' : 'default'}
-          />
-          {isUploading && (
-            <IconButton
-              size="small"
-              onClick={onCancelUpload}
-              aria-label="Cancel upload"
-            >
-              x
+            aria-label={collapsed ? 'Show upload details' : 'Hide upload details'}
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed((value) => !value)}
+          >
+            {collapsed ? <ExpandLessRoundedIcon fontSize="small" /> : <ExpandMoreRoundedIcon fontSize="small" />}
+          </IconButton>
+        </Tooltip>
+        {!isUploading && (
+          <Tooltip title="Close">
+            <IconButton size="small" aria-label="Close uploads" onClick={onDismiss}>
+              <CloseRoundedIcon fontSize="small" />
             </IconButton>
-          )}
-        </Stack>
+          </Tooltip>
+        )}
       </Stack>
       <LinearProgress
         variant="determinate"
-        value={uploadStats.percent}
-        sx={{ height: 8, borderRadius: 999 }}
+        value={percent}
+        aria-label="Overall upload progress"
+        color={failedCount > 0 && !isUploading ? 'error' : 'primary'}
+        sx={{ height: 6 }}
       />
-      <Typography variant="caption" color="text.secondary" sx={{ mt: 0.75, display: 'block' }}>
-        {uploadStats.percent}% complete
-        {` • `}
-        {uploadStats.activeCount} active
-        {` • `}
-        {uploadStats.failedCount} failed
-        {` • `}
-        {uploadStats.canceledCount} canceled
-      </Typography>
-      <Stack spacing={1} sx={{ mt: 1.25, maxHeight: 220, overflowY: 'auto' }}>
-        {uploadItems.map((item) => (
-          <Box key={item.id}>
-            <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
-              <Typography
-                variant="body2"
-                noWrap
-                title={item.relativePath}
-                sx={{ maxWidth: '70%' }}
-              >
-                {item.relativePath}
-              </Typography>
-              <Chip
-                size="small"
-                label={item.status}
-                color={
-                  item.status === 'failed'
-                    ? 'error'
-                    : item.status === 'completed'
-                      ? 'success'
-                      : item.status === 'canceled'
-                        ? 'warning'
-                        : 'default'
-                }
-              />
-            </Stack>
-            <LinearProgress
-              variant="determinate"
-              value={item.totalBytes > 0 ? Math.round((item.uploadedBytes / item.totalBytes) * 100) : 0}
-              sx={{ mt: 0.5, height: 6, borderRadius: 999 }}
-            />
-            {item.error && (
-              <Typography variant="caption" color="error.main">
-                {item.error}
-              </Typography>
-            )}
-          </Box>
-        ))}
-      </Stack>
+      {!collapsed && (
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, maxHeight: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1 }}>
+          {uploadItems.map((item) => {
+            const itemPercent = item.totalBytes > 0 ? Math.round((item.uploadedBytes / item.totalBytes) * 100) : 0;
+            return (
+              <Box component="li" key={item.id}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <Typography variant="body2" noWrap title={item.relativePath} sx={{ flex: 1, minWidth: 0 }}>
+                    {item.relativePath}
+                  </Typography>
+                  {item.status === 'completed' && <CheckCircleRoundedIcon sx={{ fontSize: 18, color: 'success.main' }} aria-hidden />}
+                  {item.status === 'failed' && <ErrorRoundedIcon sx={{ fontSize: 18, color: 'error.main' }} aria-hidden />}
+                  <Typography variant="caption" color={item.status === 'failed' ? 'error.main' : 'text.secondary'}>
+                    {STATUS_LABEL[item.status] ?? item.status}
+                    {item.status === 'uploading' ? ` ${itemPercent}%` : ''}
+                  </Typography>
+                </Stack>
+                {item.status === 'uploading' && (
+                  <LinearProgress variant="determinate" value={itemPercent} aria-label={`${item.relativePath} progress`} sx={{ mt: 0.5, height: 4 }} />
+                )}
+                {item.error && (
+                  <Typography variant="caption" color="error.main" component="div">
+                    {item.error}
+                  </Typography>
+                )}
+              </Box>
+            );
+          })}
+        </Box>
+      )}
     </Paper>
   );
 }

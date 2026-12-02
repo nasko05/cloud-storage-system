@@ -1,85 +1,68 @@
 import React from 'react';
-import { Box, CircularProgress, Stack, Typography } from '@mui/material';
+import { Box, CircularProgress, Stack, Typography, useMediaQuery } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { createRowSelectionManager, DataGrid } from '@mui/x-data-grid';
-import type { GridColDef, GridRowSelectionModel } from '@mui/x-data-grid';
-import { DensitySelectorToolbar } from './DensitySelectorToolbar';
-import type { DriveFile, DriveFolder, DriveListRow } from '../types/drive';
+import type { GridColumnVisibilityModel, GridRowSelectionModel } from '@mui/x-data-grid';
+import type { DriveFile, DriveFolder, DriveListRow, MenuAnchor } from '../types/drive';
+import type { ItemTarget } from './itemActions';
+import { ListColumnsFactory } from './FileColumns';
 
 export interface ListLayoutProps {
-  /** Unified rows: folders and files in one list. */
+  /** Folders and files in one list. */
   rows: DriveListRow[];
-  columns: GridColDef<DriveListRow>[];
   loading?: boolean;
   selectedItems?: Set<string>;
-  /** When set, clicking a folder row opens that folder (navigates). */
-  onFolderClick?: (folder: DriveFolder) => void;
-  /** Open a file's preview (double-click a file row). */
-  onFileOpen?: (file: DriveFile) => void;
-  onContextMenu?: (
-    e: React.MouseEvent,
-    target: { type: 'file'; file: DriveFile } | { type: 'folder'; folder: DriveFolder }
-  ) => void;
-  onSelectionChange?: (ids: string[]) => void;
+  onOpenFolder: (folder: DriveFolder) => void;
+  onPreviewFile: (file: DriveFile) => void;
+  onOpenMenu: (anchor: MenuAnchor, target: ItemTarget) => void;
+  onSelectionChange: (ids: string[]) => void;
 }
 
+/**
+ * The list view. Clicking a row (or Enter on it) opens the folder or previews
+ * the file; the checkbox column selects. Lower-value columns drop off on
+ * narrow screens instead of squeezing the name.
+ */
 export function ListLayout({
   rows,
-  columns,
   loading = false,
   selectedItems,
-  onFolderClick,
-  onFileOpen,
-  onContextMenu,
+  onOpenFolder,
+  onPreviewFile,
+  onOpenMenu,
   onSelectionChange
 }: ListLayoutProps): React.ReactElement {
-  const empty = rows.length === 0;
+  const theme = useTheme();
+  const belowMd = useMediaQuery(theme.breakpoints.down('md'));
+  const belowSm = useMediaQuery(theme.breakpoints.down('sm'));
 
-  const handleRowClick = React.useCallback(
-    (params: { row: DriveListRow }) => {
-      if (params.row.type === 'folder') {
-        onFolderClick?.(params.row.folder);
-      }
-    },
-    [onFolderClick]
+  const columns = React.useMemo(() => ListColumnsFactory.create({ onOpenMenu }), [onOpenMenu]);
+
+  const columnVisibilityModel = React.useMemo<GridColumnVisibilityModel>(
+    () => ({ size: !belowMd, sharing: !belowMd, date: !belowSm }),
+    [belowMd, belowSm]
   );
 
-  const handleRowDoubleClick = React.useCallback(
-    (e: React.MouseEvent) => {
-      // DataGrid has no onRowDoubleClick, so resolve the row from the DOM the
-      // same way the context-menu handler does.
-      const target = e.target as HTMLElement;
-      const rowEl = target.closest('[data-id]');
-      const rowId = rowEl?.getAttribute('data-id');
-      if (!rowId) return;
-      const row = rows.find((r) => r.id === rowId);
-      if (row?.type === 'file') {
-        onFileOpen?.(row.file);
-      }
+  const open = React.useCallback(
+    (row: DriveListRow) => {
+      if (row.type === 'folder') onOpenFolder(row.folder);
+      else onPreviewFile(row.file);
     },
-    [rows, onFileOpen]
+    [onOpenFolder, onPreviewFile]
   );
 
-  const handleRowContextMenu = React.useCallback(
+  const handleContextMenu = React.useCallback(
     (e: React.MouseEvent) => {
-      // DataGrid doesn't expose an onRowContextMenu, so we handle it via
-      // the native event on the wrapper. Walk up from e.target to find
-      // the row element and its data-id attribute.
-      const target = e.target as HTMLElement;
-      const rowEl = target.closest('[data-id]');
-      if (!rowEl) return;
-      const rowId = rowEl.getAttribute('data-id');
-      if (!rowId) return;
-      const row = rows.find((r) => r.id === rowId);
+      // DataGrid has no row context-menu prop: resolve the row from the DOM.
+      const rowId = (e.target as HTMLElement).closest('[data-id]')?.getAttribute('data-id');
+      const row = rowId ? rows.find((r) => r.id === rowId) : undefined;
       if (!row) return;
       e.preventDefault();
       e.stopPropagation();
-      if (row.type === 'file') {
-        onContextMenu?.(e, { type: 'file', file: row.file });
-      } else {
-        onContextMenu?.(e, { type: 'folder', folder: row.folder });
-      }
+      const target: ItemTarget = row.type === 'file' ? { type: 'file', file: row.file } : { type: 'folder', folder: row.folder };
+      onOpenMenu({ kind: 'point', x: e.clientX, y: e.clientY }, target);
     },
-    [rows, onContextMenu]
+    [rows, onOpenMenu]
   );
 
   const selectionModel = React.useMemo<GridRowSelectionModel>(
@@ -89,75 +72,72 @@ export function ListLayout({
 
   return (
     <Box
-      sx={{ width: '100%', height: '100%', minHeight: 280 }}
-      onContextMenu={handleRowContextMenu}
-      onDoubleClick={handleRowDoubleClick}
+      onContextMenu={handleContextMenu}
+      sx={{
+        width: '100%',
+        border: 1,
+        borderColor: 'divider',
+        borderRadius: '14px',
+        bgcolor: 'background.paper',
+        boxShadow: 'var(--drive-shadow-1)',
+        overflow: 'hidden'
+      }}
     >
       <DataGrid
+        autoHeight
         rows={rows}
         columns={columns}
         loading={loading}
-        checkboxSelection={!!onSelectionChange}
-        disableRowSelectionOnClick={!onSelectionChange}
+        rowHeight={56}
+        columnHeaderHeight={44}
+        checkboxSelection
+        disableRowSelectionOnClick
         rowSelectionModel={selectionModel}
         onRowSelectionModelChange={(newModel) => {
           // "Select all" can report an exclude-type model (every row except
           // `ids`), so resolve it against the rows instead of reading `ids`.
           const selected = createRowSelectionManager(newModel);
-          onSelectionChange?.(rows.filter((r) => selected.has(r.id)).map((r) => r.id));
+          onSelectionChange(rows.filter((r) => selected.has(r.id)).map((r) => r.id));
         }}
-        onRowClick={handleRowClick}
-        showToolbar
-        pageSizeOptions={[5, 10, 20]}
-        sx={{
-          height: '100%',
-          border: 'none',
-          '& .MuiDataGrid-columnHeaders': {
-            bgcolor: 'transparent',
-            borderBottom: '1px solid',
-            borderColor: 'divider'
-          },
-          '& .MuiDataGrid-columnHeaderTitle': {
-            fontWeight: 600,
-            color: 'text.secondary',
-            fontSize: '0.8rem'
-          },
-          '& .MuiDataGrid-cell': { borderColor: 'divider' },
-          '& .MuiDataGrid-footerContainer': { borderColor: 'divider' },
-          '& .MuiDataGrid-row.Mui-selected': {
-            bgcolor: 'transparent'
-          },
-          '& .MuiDataGrid-row.Mui-selected:hover': {
-            bgcolor: 'action.hover'
-          },
-          '& .MuiDataGrid-cell:focus, & .MuiDataGrid-cell:focus-within': {
-            outline: 'none'
-          },
-          '& .MuiDataGrid-columnHeader:focus, & .MuiDataGrid-columnHeader:focus-within': {
-            outline: 'none'
-          }
+        columnVisibilityModel={columnVisibilityModel}
+        onRowClick={(params, event) => {
+          if ((event.target as HTMLElement).closest('button, input, a')) return;
+          open(params.row);
         }}
-        initialState={{
-          pagination: {
-            paginationModel: { page: 0, pageSize: 10 }
-          }
+        onCellKeyDown={(params, event) => {
+          if (event.key !== 'Enter' || params.field === '__check__' || params.field === 'actions') return;
+          event.preventDefault();
+          open(params.row);
         }}
+        pageSizeOptions={[25, 50, 100]}
+        initialState={{ pagination: { paginationModel: { page: 0, pageSize: 50 } } }}
+        localeText={{ checkboxSelectionHeaderName: 'Select', columnHeaderSortIconLabel: 'Sort' }}
         slots={{
-          toolbar: DensitySelectorToolbar,
           noRowsOverlay: () => (
-            <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 4 }}>
-              <Typography variant="body1" color="text.secondary">
-                {empty
-                  ? 'No files or folders yet. Upload something or create a folder.'
-                  : 'No items to show.'}
+            <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 6, height: '100%' }}>
+              <Typography color="text.secondary">
+                This folder is empty. Upload something or create a folder.
               </Typography>
             </Stack>
           ),
           loadingOverlay: () => (
-            <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 4 }}>
-              <CircularProgress size={28} />
+            <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 4, height: '100%' }}>
+              <CircularProgress size={28} aria-label="Loading folder" />
             </Stack>
           )
+        }}
+        sx={{
+          border: 'none',
+          '--DataGrid-containerBackground': 'transparent',
+          '& .MuiDataGrid-columnHeaderTitle': { fontWeight: 600, color: 'text.secondary', fontSize: '0.8125rem' },
+          '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeaders, & .MuiDataGrid-footerContainer': { borderColor: 'divider' },
+          '& .MuiDataGrid-row': { cursor: 'pointer' },
+          '& .MuiDataGrid-row.Mui-selected, & .MuiDataGrid-row.Mui-selected:hover': { bgcolor: 'selection' },
+          '& .MuiDataGrid-cell:focus, & .MuiDataGrid-cell:focus-within, & .MuiDataGrid-columnHeader:focus, & .MuiDataGrid-columnHeader:focus-within': {
+            outline: '2px solid',
+            outlineColor: 'primary.main',
+            outlineOffset: -2
+          }
         }}
       />
     </Box>

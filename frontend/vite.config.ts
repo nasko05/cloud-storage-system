@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 // The build output mirrors the previous Create React App layout: it emits to
 // `build/` with hashed assets under `build/static/`. That keeps the Dockerfile
@@ -12,5 +12,10 @@ export default defineConfig({
   build: {
     outDir: 'build',
     assetsDir: 'static',
+  },
+  test: {
+    environment: 'jsdom',
+    setupFiles: './src/test-setup.ts',
+    css: false,
   },
 });

@@ -1,37 +1,34 @@
 import React, { useState } from 'react';
-import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
-import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
-import RadioButtonUncheckedRoundedIcon from '@mui/icons-material/RadioButtonUncheckedRounded';
-import PeopleRoundedIcon from '@mui/icons-material/PeopleRounded';
 import {
   Box,
+  Button,
   Card,
   CardActionArea,
   Checkbox,
   CircularProgress,
+  IconButton,
   Stack,
-  Tooltip,
   Typography
 } from '@mui/material';
-import { alpha } from '@mui/material/styles';
-import { FileActions } from './File';
-import type { DriveFile, DriveFolder } from '../types/drive';
+import MoreVertRoundedIcon from '@mui/icons-material/MoreVertRounded';
+import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
+import CreateNewFolderRoundedIcon from '@mui/icons-material/CreateNewFolderRounded';
+import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
+import PeopleRoundedIcon from '@mui/icons-material/PeopleRounded';
+import type { DriveFile, DriveFolder, MenuAnchor } from '../types/drive';
 import { formatFileSize } from '../types/drive';
-import { FolderIcon, FolderActions } from './Folder';
-import { DynamicRenderedIcon } from './DynamicRenderedIcon';
+import type { ItemTarget } from './itemActions';
+import { FileTypeTile } from './FileTypeTile';
 import { ImageThumbnail } from './ImageThumbnail';
 import { isImageFilename } from '../service/fileUtils';
 import { formatDate } from '../utils';
 
 export type GridSize = 'small' | 'medium' | 'large';
 
-export const GRID_SIZE_CONFIG: Record<
-  GridSize,
-  { minColumnWidth: number; gap: number; mediaHeight: number; iconFontSize: number; padding: number }
-> = {
-  small: { minColumnWidth: 100, gap: 0.75, mediaHeight: 64, iconFontSize: 32, padding: 0.75 },
-  medium: { minColumnWidth: 140, gap: 1, mediaHeight: 100, iconFontSize: 48, padding: 1.25 },
-  large: { minColumnWidth: 180, gap: 1.25, mediaHeight: 128, iconFontSize: 56, padding: 1.5 }
+export const GRID_SIZE_CONFIG: Record<GridSize, { minColumnWidth: number; mediaHeight: number }> = {
+  small: { minColumnWidth: 150, mediaHeight: 88 },
+  medium: { minColumnWidth: 200, mediaHeight: 132 },
+  large: { minColumnWidth: 260, mediaHeight: 180 }
 };
 
 export interface GridLayoutProps {
@@ -39,417 +36,331 @@ export interface GridLayoutProps {
   folders?: DriveFolder[];
   loading?: boolean;
   selectedItems?: Set<string>;
-  onDownload: (file: DriveFile) => void;
-  onDelete: (file: DriveFile) => void;
-  onFolderClick?: (folder: DriveFolder) => void;
-  onDownloadFolder?: (folder: DriveFolder) => void;
-  onDeleteFolder?: (folder: DriveFolder) => void;
-  onContextMenu?: (
-    e: React.MouseEvent,
-    target: { type: 'file'; file: DriveFile } | { type: 'folder'; folder: DriveFolder }
-  ) => void;
-  onSelectionChange?: (id: string, multi: boolean) => void;
-  /** Open a file's preview (double-click). */
-  onFilePreview?: (file: DriveFile) => void;
-  onDrop?: (
-    targetFolder: DriveFolder,
-    dragData: { type: 'file' | 'folder'; id: string }
-  ) => void;
-  onExternalDropUpload?: (targetFolder: DriveFolder, dataTransfer: DataTransfer) => void;
-  /** Required for image thumbnails; if provided, image files will show a preview. */
-  getDownloadUrl?: (fileId: string) => Promise<string | undefined | null>;
-  /** Card size in the grid. */
   gridSize?: GridSize;
+  onOpenFolder: (folder: DriveFolder) => void;
+  onPreviewFile: (file: DriveFile) => void;
+  /** Toggle one item in the selection (checkbox, or Ctrl/Cmd-click). */
+  onToggleSelect: (id: string) => void;
+  /** Open the item-actions menu (right-click or the ⋯ button). */
+  onOpenMenu: (anchor: MenuAnchor, target: ItemTarget) => void;
+  onDrop?: (targetFolder: DriveFolder, dragData: { type: 'file' | 'folder'; id: string }) => void;
+  onExternalDropUpload?: (targetFolder: DriveFolder, dataTransfer: DataTransfer) => void;
+  /** Required for image thumbnails; if provided, image files show a preview. */
+  getDownloadUrl?: (fileId: string) => Promise<string | undefined | null>;
+  /** Empty-state actions. */
+  onUpload?: () => void;
+  onNewFolder?: () => void;
 }
 
+const DRAG_MIME = 'application/x-drive-item';
+
+const cardSx = (selected: boolean, dragOver = false) =>
+  ({
+    position: 'relative',
+    height: '100%',
+    display: 'flex',
+    flexDirection: 'column',
+    borderRadius: '14px',
+    border: 1,
+    borderColor: selected || dragOver ? 'primary.main' : 'divider',
+    bgcolor: selected ? 'selection' : dragOver ? 'action.hover' : 'background.paper',
+    boxShadow: selected ? '0 0 0 1px var(--mui-palette-primary-main)' : 'var(--drive-shadow-1)',
+    transition: 'box-shadow 0.15s ease, border-color 0.15s ease',
+    '&:hover': { boxShadow: selected ? undefined : 'var(--drive-shadow-2)' }
+  }) as const;
+
+function MoreButton({ name, onOpen }: { name: string; onOpen: (element: HTMLElement) => void }): React.ReactElement {
+  return (
+    <IconButton
+      size="small"
+      aria-label={`More actions for ${name}`}
+      aria-haspopup="menu"
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpen(event.currentTarget);
+      }}
+      sx={{ color: 'text.secondary', flexShrink: 0 }}
+    >
+      <MoreVertRoundedIcon fontSize="small" />
+    </IconButton>
+  );
+}
+
+function SelectBox({
+  name,
+  checked,
+  onToggle,
+  overlay = false
+}: {
+  name: string;
+  checked: boolean;
+  onToggle: () => void;
+  overlay?: boolean;
+}): React.ReactElement {
+  return (
+    <Checkbox
+      checked={checked}
+      onChange={onToggle}
+      onClick={(event) => event.stopPropagation()}
+      slotProps={{ input: { 'aria-label': `Select ${name}` } }}
+      sx={{
+        flexShrink: 0,
+        ...(overlay && {
+          position: 'absolute',
+          top: 4,
+          left: 4,
+          zIndex: 1,
+          // A paper "chip" behind the box keeps it legible on top of thumbnails.
+          '& .MuiSvgIcon-root': { bgcolor: 'background.paper', borderRadius: '4px' }
+        })
+      }}
+    />
+  );
+}
+
+/**
+ * Folders as compact rows, files as cards. Every card has a visible checkbox
+ * and a ⋯ menu; the card body opens the folder or previews the file (click or
+ * Enter), and Ctrl/Cmd-click toggles selection.
+ */
 export function GridLayout({
   files,
   folders = [],
   loading = false,
   selectedItems,
-  onDownload,
-  onDelete,
-  onFolderClick,
-  onDownloadFolder,
-  onDeleteFolder,
-  onContextMenu,
-  onSelectionChange,
-  onFilePreview,
+  gridSize = 'medium',
+  onOpenFolder,
+  onPreviewFile,
+  onToggleSelect,
+  onOpenMenu,
   onDrop,
   onExternalDropUpload,
   getDownloadUrl,
-  gridSize = 'medium'
+  onUpload,
+  onNewFolder
 }: GridLayoutProps): React.ReactElement {
   const config = GRID_SIZE_CONFIG[gridSize];
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
-  if (loading) {
+  if (loading && files.length === 0 && folders.length === 0) {
     return (
-      <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 6 }}>
-        <CircularProgress size={32} />
+      <Stack sx={{ alignItems: 'center', justifyContent: 'center', py: 8 }}>
+        <CircularProgress size={32} aria-label="Loading folder" />
       </Stack>
     );
   }
 
   if (files.length === 0 && folders.length === 0) {
     return (
-      <Stack spacing={1.25} sx={{ alignItems: 'center', justifyContent: 'center', py: 10 }}>
+      <Stack spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'center', py: 10, textAlign: 'center' }}>
         <Box
-          sx={{
-            width: 64,
-            height: 64,
-            borderRadius: '20px',
-            display: 'grid',
-            placeItems: 'center',
-            bgcolor: (t) => alpha(t.palette.primary.main, 0.08)
-          }}
+          aria-hidden
+          sx={{ width: 64, height: 64, borderRadius: '20px', display: 'grid', placeItems: 'center', bgcolor: 'accentSoft' }}
         >
-          <CloudUploadRoundedIcon sx={{ fontSize: 30, color: 'primary.main' }} />
+          <CloudUploadRoundedIcon sx={{ fontSize: 30, color: 'accentInk' }} />
         </Box>
-        <Typography sx={{ fontWeight: 600 }}>This folder is empty</Typography>
-        <Typography variant="body2" color="text.secondary">
-          Drag files anywhere on the page, or use the Upload button.
+        <Typography component="h2" sx={{ fontWeight: 600 }}>
+          This folder is empty
         </Typography>
+        <Typography variant="body2" color="text.secondary">
+          Upload files, create a folder, or drag files anywhere on the page.
+        </Typography>
+        <Stack direction="row" spacing={1} sx={{ pt: 1 }}>
+          {onNewFolder && (
+            <Button variant="outlined" color="inherit" startIcon={<CreateNewFolderRoundedIcon />} onClick={onNewFolder}>
+              New folder
+            </Button>
+          )}
+          {onUpload && (
+            <Button variant="contained" startIcon={<CloudUploadRoundedIcon />} onClick={onUpload}>
+              Upload
+            </Button>
+          )}
+        </Stack>
       </Stack>
     );
   }
 
-  const iconProps = {
-    sx: { fontSize: config.iconFontSize, color: '#8B93A9', mb: 1 },
-    'aria-hidden': true
-  } as const;
+  const isSelected = (id: string): boolean => selectedItems?.has(id) ?? false;
 
-  const handleDragStart = (
-    e: React.DragEvent,
-    type: 'file' | 'folder',
-    id: string
-  ): void => {
-    e.dataTransfer.setData(
-      'application/x-drive-item',
-      JSON.stringify({ type, id })
-    );
+  const handleDragStart = (e: React.DragEvent, type: 'file' | 'folder', id: string): void => {
+    e.dataTransfer.setData(DRAG_MIME, JSON.stringify({ type, id }));
     e.dataTransfer.effectAllowed = 'move';
   };
 
-  const handleDragOver = (e: React.DragEvent, folderId: string): void => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    setDragOverId(folderId);
-  };
-
-  const handleDragLeave = (): void => {
-    setDragOverId(null);
-  };
-
-  const handleDropOnFolder = (
-    e: React.DragEvent,
-    folder: DriveFolder
-  ): void => {
+  const handleDropOnFolder = (e: React.DragEvent, folder: DriveFolder): void => {
     e.preventDefault();
     e.stopPropagation();
     setDragOverId(null);
     try {
-      const raw = e.dataTransfer.getData('application/x-drive-item');
+      const raw = e.dataTransfer.getData(DRAG_MIME);
       if (raw) {
         const data = JSON.parse(raw) as { type: 'file' | 'folder'; id: string };
-        // Don't drop a folder on itself
         if (data.type === 'folder' && data.id === folder.folderId) return;
         onDrop?.(folder, data);
         return;
       }
-
       if (e.dataTransfer.files.length > 0) {
         onExternalDropUpload?.(folder, e.dataTransfer);
       }
     } catch {
-      // ignore malformed drag data
+      // Malformed drag data from another app: ignore the drop.
     }
   };
 
-  const isSelected = (id: string): boolean => selectedItems?.has(id) ?? false;
+  const openOrToggle = (event: React.MouseEvent, id: string, open: () => void): void => {
+    if (event.metaKey || event.ctrlKey) {
+      onToggleSelect(id);
+    } else {
+      open();
+    }
+  };
+
+  const contextMenu = (event: React.MouseEvent, target: ItemTarget): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    onOpenMenu({ kind: 'point', x: event.clientX, y: event.clientY }, target);
+  };
 
   return (
-    <Box
-      sx={{
-        display: 'grid',
-        gridTemplateColumns: `repeat(auto-fill, minmax(${config.minColumnWidth}px, 1fr))`,
-        gap: config.gap
-      }}
-    >
-      {folders.map((folder) => (
-        <Card
-          key={folder.folderId}
-          variant="outlined"
-          draggable
-          onDragStart={(e) => handleDragStart(e, 'folder', folder.folderId)}
-          onDragOver={(e) => handleDragOver(e, folder.folderId)}
-          onDragLeave={handleDragLeave}
-          onDrop={(e) => handleDropOnFolder(e, folder)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onContextMenu?.(e, { type: 'folder', folder });
-          }}
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'stretch',
-            borderRadius: '14px',
-            position: 'relative',
-            borderColor: 'divider',
-            transition: 'box-shadow 0.18s ease, border-color 0.18s ease, transform 0.18s ease',
-            '&:hover': {
-              boxShadow: '0 8px 24px rgba(18, 22, 39, 0.1)',
-              borderColor: 'transparent',
-              transform: 'translateY(-2px)'
-            },
-            outline: dragOverId === folder.folderId ? '2px solid' : undefined,
-            outlineColor: dragOverId === folder.folderId ? 'primary.main' : undefined,
-            bgcolor: dragOverId === folder.folderId ? 'action.hover' : undefined,
-            ...(isSelected(folder.folderId) && {
-              borderColor: 'primary.main',
-              bgcolor: (t) => alpha(t.palette.primary.main, 0.06),
-              '&:hover': { borderColor: 'primary.main' }
-            })
-          }}
-        >
-          {onSelectionChange && (
-            <Checkbox
-              checked={isSelected(folder.folderId)}
-              onChange={(e) =>
-                onSelectionChange(folder.folderId, e.nativeEvent instanceof MouseEvent && (e.nativeEvent.metaKey || e.nativeEvent.ctrlKey))
-              }
-              icon={<RadioButtonUncheckedRoundedIcon />}
-              checkedIcon={<CheckCircleRoundedIcon />}
-              size="small"
-              sx={{
-                position: 'absolute',
-                top: 4,
-                left: 4,
-                zIndex: 1,
-                opacity: isSelected(folder.folderId) ? 1 : 0,
-                transition: 'opacity 0.15s',
-                '&:hover, .MuiCard-root:hover &': { opacity: 1 }
-              }}
-              onClick={(e) => e.stopPropagation()}
-            />
-          )}
-          <CardActionArea
-            sx={{
-              flex: 1,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'flex-start',
-              p: config.padding,
-              '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
-              '&:hover': { backgroundColor: 'transparent' }
-            }}
-            onClick={() => onFolderClick?.(folder)}
+    <Stack spacing={3}>
+      {folders.length > 0 && (
+        <Box component="section" aria-labelledby="grid-folders-heading">
+          <Typography id="grid-folders-heading" component="h2" variant="subtitle2" color="text.secondary" sx={{ mb: 1.5 }}>
+            Folders
+          </Typography>
+          <Box
+            component="ul"
+            sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 1.5 }}
           >
-            <Box
-              sx={{
-                width: '100%',
-                height: config.mediaHeight,
-                minHeight: config.mediaHeight,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                mb: 1
-              }}
-            >
-              <FolderIcon size={config.iconFontSize} />
-            </Box>
-            <Typography
-              variant="body2"
-              noWrap
-              title={folder.name}
-              sx={{
-                fontWeight: 600,
-                width: '100%',
-                textAlign: 'center',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-              }}
-            >
-              {folder.name}
-            </Typography>
-            {folder.createdAt && (
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ mt: 0.25 }}
-              >
-                {formatDate(folder.createdAt)}
-              </Typography>
-            )}
-          </CardActionArea>
-          {onDownloadFolder && (
-            <Stack
-              direction="row"
-              spacing={0.25}
-              className="card-actions"
-              sx={{
-                position: 'absolute',
-                top: 6,
-                right: 6,
-                zIndex: 1,
-                borderRadius: '10px',
-                bgcolor: 'rgba(255, 255, 255, 0.92)',
-                backdropFilter: 'blur(4px)',
-                boxShadow: '0 2px 8px rgba(18, 22, 39, 0.14)',
-                px: 0.25,
-                opacity: 0,
-                transition: 'opacity 0.15s',
-                '.MuiCard-root:hover &, &:focus-within': { opacity: 1 }
-              }}
-            >
-              <FolderActions
-                folder={folder}
-                onDownload={onDownloadFolder}
-                onDelete={onDeleteFolder}
-              />
-            </Stack>
-          )}
-        </Card>
-      ))}
-      {files.map((file) => (
-        <Card
-          key={file.fileId}
-          variant="outlined"
-          draggable
-          onDragStart={(e) => handleDragStart(e, 'file', file.fileId)}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onContextMenu?.(e, { type: 'file', file });
-          }}
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'stretch',
-            borderRadius: '14px',
-            position: 'relative',
-            borderColor: 'divider',
-            transition: 'box-shadow 0.18s ease, border-color 0.18s ease, transform 0.18s ease',
-            '&:hover': {
-              boxShadow: '0 8px 24px rgba(18, 22, 39, 0.1)',
-              borderColor: 'transparent',
-              transform: 'translateY(-2px)'
-            },
-            ...(isSelected(file.fileId) && {
-              borderColor: 'primary.main',
-              bgcolor: (t) => alpha(t.palette.primary.main, 0.06),
-              '&:hover': { borderColor: 'primary.main' }
-            })
-          }}
-        >
-          {onSelectionChange && (
-            <Checkbox
-              checked={isSelected(file.fileId)}
-              onChange={(e) =>
-                onSelectionChange(file.fileId, e.nativeEvent instanceof MouseEvent && (e.nativeEvent.metaKey || e.nativeEvent.ctrlKey))
-              }
-              icon={<RadioButtonUncheckedRoundedIcon />}
-              checkedIcon={<CheckCircleRoundedIcon />}
-              size="small"
-              sx={{
-                position: 'absolute',
-                top: 4,
-                left: 4,
-                zIndex: 1,
-                opacity: isSelected(file.fileId) ? 1 : 0,
-                transition: 'opacity 0.15s',
-                '&:hover, .MuiCard-root:hover &': { opacity: 1 }
-              }}
-              onClick={(e) => e.stopPropagation()}
-            />
-          )}
-          <CardActionArea
-            onDoubleClick={() => onFilePreview?.(file)}
+            {folders.map((folder) => {
+              const selected = isSelected(folder.folderId);
+              const target: ItemTarget = { type: 'folder', folder };
+              return (
+                <Box component="li" key={folder.folderId}>
+                  <Card
+                    elevation={0}
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, 'folder', folder.folderId)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      setDragOverId(folder.folderId);
+                    }}
+                    onDragLeave={() => setDragOverId(null)}
+                    onDrop={(e) => handleDropOnFolder(e, folder)}
+                    onContextMenu={(e) => contextMenu(e, target)}
+                    sx={{ ...cardSx(selected, dragOverId === folder.folderId), flexDirection: 'row', alignItems: 'center', borderRadius: '12px', pr: 0.5 }}
+                  >
+                    <SelectBox name={folder.name} checked={selected} onToggle={() => onToggleSelect(folder.folderId)} />
+                    <CardActionArea
+                      onClick={(e) => openOrToggle(e, folder.folderId, () => onOpenFolder(folder))}
+                      sx={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'flex-start', gap: 1.25, py: 1, pr: 0.5, borderRadius: '8px', '& .MuiCardActionArea-focusHighlight': { display: 'none' } }}
+                    >
+                      <FileTypeTile folder size={32} />
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography noWrap title={folder.name} sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                          {folder.name}
+                        </Typography>
+                        <Typography noWrap variant="caption" color="text.secondary" component="div">
+                          {folder.createdAt ? `Created ${formatDate(folder.createdAt)}` : 'Folder'}
+                        </Typography>
+                      </Box>
+                    </CardActionArea>
+                    <MoreButton name={folder.name} onOpen={(element) => onOpenMenu({ kind: 'element', element }, target)} />
+                  </Card>
+                </Box>
+              );
+            })}
+          </Box>
+        </Box>
+      )}
+
+      {files.length > 0 && (
+        <Box component="section" aria-labelledby="grid-files-heading">
+          <Typography id="grid-files-heading" component="h2" variant="subtitle2" color="text.secondary" sx={{ mb: 1.5 }}>
+            Files
+          </Typography>
+          <Box
+            component="ul"
             sx={{
-              flex: 1,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'flex-start',
-              p: config.padding,
-              '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
-              '&:hover': { backgroundColor: 'transparent' }
+              listStyle: 'none',
+              m: 0,
+              p: 0,
+              display: 'grid',
+              gridTemplateColumns: `repeat(auto-fill, minmax(min(${config.minColumnWidth}px, 100%), 1fr))`,
+              gap: 2
             }}
           >
-            <Box
-              sx={{
-                width: '100%',
-                height: config.mediaHeight,
-                minHeight: config.mediaHeight,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                mb: 1
-              }}
-            >
-              {getDownloadUrl && isImageFilename(file.filename) ? (
-                <ImageThumbnail
-                  fileId={file.fileId}
-                  filename={file.filename}
-                  getDownloadUrl={getDownloadUrl}
-                  height={config.mediaHeight}
-                />
-              ) : (
-                <DynamicRenderedIcon filename={file.filename} iconProps={iconProps} />
-              )}
-            </Box>
-            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', justifyContent: 'center', width: '100%' }}>
-              <Typography
-                variant="body2"
-                noWrap
-                title={file.filename}
-                sx={{
-                  fontWeight: 600,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis'
-                }}
-              >
-                {file.filename}
-              </Typography>
-              {file.isShared && (
-                <Tooltip title="Shared">
-                  <PeopleRoundedIcon sx={{ fontSize: 14, color: 'info.main', flexShrink: 0 }} />
-                </Tooltip>
-              )}
-            </Stack>
-            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.25 }}>
-              {formatFileSize(file.size)}
-            </Typography>
-          </CardActionArea>
-          <Stack
-            direction="row"
-            spacing={0.25}
-            className="card-actions"
-            sx={{
-              position: 'absolute',
-              top: 6,
-              right: 6,
-              zIndex: 1,
-              borderRadius: '10px',
-              bgcolor: 'rgba(255, 255, 255, 0.92)',
-              backdropFilter: 'blur(4px)',
-              boxShadow: '0 2px 8px rgba(18, 22, 39, 0.14)',
-              px: 0.25,
-              opacity: 0,
-              transition: 'opacity 0.15s',
-              '.MuiCard-root:hover &, &:focus-within': { opacity: 1 }
-            }}
-          >
-            <FileActions
-              file={file}
-              onDownload={onDownload}
-              onDelete={onDelete}
-            />
-          </Stack>
-        </Card>
-      ))}
-    </Box>
+            {files.map((file) => {
+              const selected = isSelected(file.fileId);
+              const target: ItemTarget = { type: 'file', file };
+              const showThumbnail = getDownloadUrl && isImageFilename(file.filename);
+              return (
+                <Box component="li" key={file.fileId}>
+                  <Card
+                    elevation={0}
+                    draggable
+                    onDragStart={(e) => handleDragStart(e, 'file', file.fileId)}
+                    onContextMenu={(e) => contextMenu(e, target)}
+                    sx={{ ...cardSx(selected), overflow: 'hidden' }}
+                  >
+                    <CardActionArea
+                      onClick={(e) => openOrToggle(e, file.fileId, () => onPreviewFile(file))}
+                      aria-label={`Open ${file.filename}`}
+                      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', flex: 1, '& .MuiCardActionArea-focusHighlight': { display: 'none' } }}
+                    >
+                      <Box sx={{ position: 'relative', height: config.mediaHeight, m: 0.75, mb: 0, borderRadius: '10px', overflow: 'hidden' }}>
+                        {showThumbnail ? (
+                          <ImageThumbnail fileId={file.fileId} filename={file.filename} getDownloadUrl={getDownloadUrl} height={config.mediaHeight} />
+                        ) : (
+                          <FileTypeTile filename={file.filename} fill showExtension={gridSize !== 'small'} />
+                        )}
+                        {(file.hasPublicLink || file.isShared) && (
+                          <Box
+                            sx={{
+                              position: 'absolute',
+                              top: 8,
+                              right: 8,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 0.5,
+                              height: 24,
+                              px: 1,
+                              borderRadius: 999,
+                              bgcolor: 'background.paper',
+                              color: 'text.secondary',
+                              boxShadow: 'var(--drive-shadow-1)',
+                              fontSize: 12,
+                              fontWeight: 600
+                            }}
+                          >
+                            {file.hasPublicLink ? <LinkRoundedIcon sx={{ fontSize: 14 }} aria-hidden /> : <PeopleRoundedIcon sx={{ fontSize: 14 }} aria-hidden />}
+                            {file.hasPublicLink ? 'Link' : 'Shared'}
+                          </Box>
+                        )}
+                      </Box>
+                      <Box sx={{ px: 1.5, pt: 1, pb: 1.25, pr: 6, minWidth: 0 }}>
+                        <Typography noWrap title={file.filename} sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                          {file.filename}
+                        </Typography>
+                        <Typography noWrap variant="caption" color="text.secondary" component="div">
+                          {formatFileSize(file.size)}
+                          {file.createdAt ? ` · ${formatDate(file.createdAt)}` : ''}
+                        </Typography>
+                      </Box>
+                    </CardActionArea>
+                    <SelectBox name={file.filename} checked={selected} onToggle={() => onToggleSelect(file.fileId)} overlay />
+                    <Box sx={{ position: 'absolute', right: 6, bottom: 8 }}>
+                      <MoreButton name={file.filename} onOpen={(element) => onOpenMenu({ kind: 'element', element }, target)} />
+                    </Box>
+                  </Card>
+                </Box>
+              );
+            })}
+          </Box>
+        </Box>
+      )}
+    </Stack>
   );
 }

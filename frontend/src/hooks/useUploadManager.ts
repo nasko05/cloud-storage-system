@@ -73,9 +73,14 @@ interface UseUploadManagerResult {
   isUploadDragActive: boolean;
   setUploadSummary: React.Dispatch<React.SetStateAction<string>>;
   openFilePicker: () => void;
+  /** Ref for a hidden `<input type="file" webkitdirectory>` (upload a whole folder). */
+  folderUploadInputRef: React.MutableRefObject<HTMLInputElement | null>;
+  openFolderPicker: () => void;
   handleUploadFiles: (event: ChangeEvent<HTMLInputElement>) => Promise<void>;
   uploadFromDataTransfer: (dataTransfer: DataTransfer, destinationPath?: string) => Promise<void>;
   handleCancelUpload: () => void;
+  /** Clear a finished batch from the upload tray (no-op while uploading). */
+  dismissUploads: () => void;
 }
 
 function createClientId(prefix = 'id'): string {
@@ -212,7 +217,9 @@ function uploadCandidatesFromFileList(fileList: FileList): UploadCandidate[] {
   return Array.from(fileList).map((rawFile) => ({
     id: createClientId('upload'),
     file: rawFile,
-    relativePath: rawFile.name
+    // A folder picker (<input webkitdirectory>) fills webkitRelativePath with
+    // "Folder/sub/file.txt", so the folder structure is recreated on upload.
+    relativePath: rawFile.webkitRelativePath || rawFile.name
   }));
 }
 
@@ -228,11 +235,16 @@ export function useUploadManager({
   const [isUploadDragActive, setIsUploadDragActive] = useState(false);
 
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const folderUploadInputRef = useRef<HTMLInputElement | null>(null);
   const uploadAbortControllerRef = useRef<AbortController | null>(null);
   const uploadDragDepthRef = useRef(0);
 
   const openFilePicker = useCallback((): void => {
     fileUploadInputRef.current?.click();
+  }, []);
+
+  const openFolderPicker = useCallback((): void => {
+    folderUploadInputRef.current?.click();
   }, []);
 
   const updateUploadItem = useCallback(
@@ -432,6 +444,10 @@ export function useUploadManager({
     uploadAbortControllerRef.current?.abort();
   }, []);
 
+  const dismissUploads = useCallback((): void => {
+    if (!isUploading) setUploadItems([]);
+  }, [isUploading]);
+
   useEffect(() => {
     if (!enabled) return;
 
@@ -528,8 +544,11 @@ export function useUploadManager({
     isUploadDragActive,
     setUploadSummary,
     openFilePicker,
+    folderUploadInputRef,
+    openFolderPicker,
     handleUploadFiles,
     uploadFromDataTransfer,
-    handleCancelUpload
+    handleCancelUpload,
+    dismissUploads
   };
 }

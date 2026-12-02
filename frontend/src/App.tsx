@@ -1,48 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  Avatar,
   Box,
   Breadcrumbs,
   Button,
-  Chip,
-  CircularProgress,
-  CssBaseline,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  IconButton,
+  Drawer,
+  Fab,
   Link,
-  List,
-  ListItem,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
-  Paper,
   Stack,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Tooltip,
   Typography
 } from '@mui/material';
-import { alpha } from '@mui/material/styles';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
-import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded';
-import ViewListRoundedIcon from '@mui/icons-material/ViewListRounded';
-import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
-import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
-import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
-import FolderSharedRoundedIcon from '@mui/icons-material/FolderSharedRounded';
-import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
-import CloudRoundedIcon from '@mui/icons-material/CloudRounded';
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
 import CreateNewFolderRoundedIcon from '@mui/icons-material/CreateNewFolderRounded';
-import InsertDriveFileRoundedIcon from '@mui/icons-material/InsertDriveFileRounded';
-import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
-import AutoStoriesRoundedIcon from '@mui/icons-material/AutoStoriesRounded';
-import { logout, getToken, registerPasskey, passkeySupported } from './auth';
+import { logout, getToken, getEmail, registerPasskey, passkeySupported } from './auth';
 import { config } from './config';
 import { createFolder, agentStatus } from './api';
 import { Assistant } from './components/Assistant';
@@ -56,19 +27,19 @@ import {
   renameFolderResult,
   shareFileResult
 } from './service/driveService';
-import type { DriveFolder } from './types/drive';
 import type {
   DriveFile,
+  DriveFolder,
   DriveListRow,
-  ContextMenuTarget,
-  ContextMenuPosition,
-  RenameTarget,
+  DriveTab,
+  MenuAnchor,
   MoveItem,
+  RenameTarget,
+  SearchFileHit,
+  SharedFile,
   ShareTarget,
-  SharePermission,
-  SharedFile
+  SharePermission
 } from './types/drive';
-import { ListColumnsFactory } from './components/FileColumns';
 import { GridLayout, type GridSize } from './components/GridLayout';
 import { ListLayout } from './components/ListLayout';
 import { ContextMenu } from './components/ContextMenu';
@@ -76,71 +47,102 @@ import { PreviewModal } from './components/Preview/PreviewModal';
 import { RenameDialog } from './components/RenameDialog';
 import { MoveDialog } from './components/MoveDialog';
 import { ShareDialog } from './components/ShareDialog';
-import { PublicDownloadPage } from './components/PublicDownloadPage';
 import { AuthForm } from './components/AuthForm';
 import { UploadProgressPanel } from './components/UploadProgressPanel';
-import { QuickAccessPanel } from './components/QuickAccessPanel';
 import { UploadDropOverlay } from './components/UploadDropOverlay';
+import { SelectionBar } from './components/SelectionBar';
+import { DriveToolbar, type SortKey, type ViewMode } from './components/DriveToolbar';
+import { NewFolderDialog } from './components/NewFolderDialog';
+import { RecentFilesView } from './components/RecentFilesView';
+import { SharedWithMeView } from './components/SharedWithMeView';
+import { TopBar } from './components/shell/TopBar';
+import { Sidebar } from './components/shell/Sidebar';
+import { MobileNav } from './components/shell/MobileNav';
+import { useConfirm } from './components/ConfirmDialog';
+import { getItemActions, itemId, itemName, type ItemActionKey, type ItemTarget } from './components/itemActions';
 import { useSelection } from './hooks/useSelection';
 import { useDriveActions } from './hooks/useDriveActions';
 import { useUploadManager } from './hooks/useUploadManager';
 import { useFileAccessHistory, type FileAccessRecord } from './hooks/useFileAccessHistory';
-import './App.css';
 import { partitionSelection } from './service/selection';
 import SuccessToast from './components/SuccessToast';
-import { formatDate } from './utils';
-
-type ViewMode = 'grid' | 'list';
-type DriveTab = 'my-drive' | 'shared-with-me';
+import { formatFileSize } from './types/drive';
 
 const VIEW_PREFS_KEY = 'driveViewPrefs';
 
-function readViewPrefs(): { viewMode: ViewMode; gridSize: GridSize } {
+interface ViewPrefs {
+  viewMode: ViewMode;
+  gridSize: GridSize;
+  sortKey: SortKey;
+}
+
+function readViewPrefs(): ViewPrefs {
+  const fallback: ViewPrefs = { viewMode: 'grid', gridSize: 'medium', sortKey: 'name' };
   try {
     const raw = localStorage.getItem(VIEW_PREFS_KEY);
-    if (!raw) return { viewMode: 'grid', gridSize: 'medium' };
-    const parsed = JSON.parse(raw) as { viewMode?: string; gridSize?: string };
-    const viewMode =
-      parsed.viewMode === 'grid' || parsed.viewMode === 'list' ? parsed.viewMode : 'grid';
-    const gridSize =
-      parsed.gridSize === 'small' || parsed.gridSize === 'medium' || parsed.gridSize === 'large'
-        ? parsed.gridSize
-        : 'medium';
-    return { viewMode, gridSize };
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<Record<keyof ViewPrefs, string>>;
+    return {
+      viewMode: parsed.viewMode === 'list' ? 'list' : 'grid',
+      gridSize:
+        parsed.gridSize === 'small' || parsed.gridSize === 'large' ? parsed.gridSize : 'medium',
+      sortKey: parsed.sortKey === 'date' || parsed.sortKey === 'size' ? parsed.sortKey : 'name'
+    };
   } catch {
-    return { viewMode: 'grid', gridSize: 'medium' };
+    return fallback;
   }
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tagName = target.tagName.toLowerCase();
-  return (
-    tagName === 'input' ||
-    tagName === 'textarea' ||
-    tagName === 'select' ||
-    target.isContentEditable
-  );
+  return tagName === 'input' || tagName === 'textarea' || tagName === 'select' || target.isContentEditable;
 }
+
+const byName = (a: string, b: string): number => a.localeCompare(b, undefined, { sensitivity: 'base' });
+const byNewest = (a?: string, b?: string): number => Date.parse(b ?? '') - Date.parse(a ?? '') || 0;
 
 function sortFoldersByName(values: DriveFolder[]): DriveFolder[] {
-  return [...values].sort((a, b) =>
-    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-  );
+  return [...values].sort((a, b) => byName(a.name, b.name));
 }
 
+function sortFolders(values: DriveFolder[], key: SortKey): DriveFolder[] {
+  const sorted = sortFoldersByName(values);
+  return key === 'date' ? sorted.sort((a, b) => byNewest(a.createdAt, b.createdAt)) : sorted;
+}
+
+function sortFiles(values: DriveFile[], key: SortKey): DriveFile[] {
+  const sorted = [...values].sort((a, b) => byName(a.filename, b.filename));
+  if (key === 'date') return sorted.sort((a, b) => byNewest(a.createdAt, b.createdAt));
+  if (key === 'size') return sorted.sort((a, b) => b.size - a.size);
+  return sorted;
+}
+
+/** '' for My files, otherwise '/A/B' — the shape folder paths come back in. */
+function pathSegments(path: string): string[] {
+  return path.split('/').filter(Boolean);
+}
+
+/** A placeholder DriveFile for downloads where only id + name are known. */
+function fileStub(fileId: string, filename: string): DriveFile {
+  return { fileId, filename, size: 0, createdAt: '' };
+}
+
+const TAB_TITLES: Record<Exclude<DriveTab, 'my-drive'>, string> = {
+  'shared-with-me': 'Shared with me',
+  recent: 'Recent'
+};
+
 function App(): React.JSX.Element {
-  // --- Public link route: /s/{token} (no auth required) ---
-  const publicLinkMatch = window.location.pathname.match(/^\/s\/([a-f0-9-]+)$/i);
-  if (publicLinkMatch) {
-    return <PublicDownloadPage token={publicLinkMatch[1]} />;
-  }
+  const confirm = useConfirm();
 
-  // --- Auth state ---
+  // --- Auth ---
   const [token, setToken] = useState<string | null>(null);
+  const [email, setEmail] = useState<string | null>(() => getEmail());
 
-  // --- AI assistant availability (server is the source of truth) ---
+  // --- AI assistant (server is the source of truth for availability) ---
   const [assistantConfigured, setAssistantConfigured] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   // --- Drive state ---
   const [files, setFiles] = useState<DriveFile[]>([]);
@@ -149,51 +151,35 @@ function App(): React.JSX.Element {
   const [error, setError] = useState<string>('');
   const [viewMode, setViewMode] = useState<ViewMode>(() => readViewPrefs().viewMode);
   const [gridSize, setGridSize] = useState<GridSize>(() => readViewPrefs().gridSize);
+  const [sortKey, setSortKey] = useState<SortKey>(() => readViewPrefs().sortKey);
   const [currentPath, setCurrentPath] = useState('');
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
-  const [newFolderName, setNewFolderName] = useState('');
 
-  // --- Context menu state ---
-  const [ctxTarget, setCtxTarget] = useState<ContextMenuTarget>(null);
-  const [ctxPosition, setCtxPosition] = useState<ContextMenuPosition | null>(null);
-
-  // --- Rename dialog state ---
-  const [renameTarget, setRenameTarget] = useState<RenameTarget>(null);
-
-  // --- Move dialog state ---
-  const [moveItems, setMoveItems] = useState<MoveItem[]>([]);
-  const [moveDialogOpen, setMoveDialogOpen] = useState(false);
-
-  // --- Share dialog state ---
-  const [shareTarget, setShareTarget] = useState<ShareTarget>(null);
-  const [shareSuccess, setShareSuccess] = useState('');
-
-  // --- Preview modal state ---
-  const [previewFile, setPreviewFile] = useState<DriveFile | null>(null);
-
-  // --- Shared with me state ---
+  // --- Navigation ---
   const [driveTab, setDriveTab] = useState<DriveTab>('my-drive');
-  const [sharedFiles, setSharedFiles] = useState<SharedFile[]>([]);
-  const [sharedLoading, setSharedLoading] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const [folderTreeByPath, setFolderTreeByPath] = useState<Record<string, DriveFolder[]>>({});
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set(['']));
 
-  const {
-    recentFiles,
-    recordFileAccess,
-    removeFileAccess
-  } = useFileAccessHistory();
+  // --- Item menu + dialogs ---
+  const [menu, setMenu] = useState<{ anchor: MenuAnchor; target: ItemTarget } | null>(null);
+  const [renameTarget, setRenameTarget] = useState<RenameTarget>(null);
+  const [moveItems, setMoveItems] = useState<MoveItem[]>([]);
+  const [moveDialogOpen, setMoveDialogOpen] = useState(false);
+  const [shareTarget, setShareTarget] = useState<ShareTarget>(null);
+  const [toast, setToast] = useState('');
+  const [previewFile, setPreviewFile] = useState<DriveFile | null>(null);
 
-  // --- Selection ---
-  const {
-    selectedItems,
-    setSelectedItems,
-    handleGridSelectionChange,
-    handleListSelectionChange
-  } = useSelection(currentPath);
+  // --- Shared with me ---
+  const [sharedFiles, setSharedFiles] = useState<SharedFile[]>([]);
+  const [sharedLoading, setSharedLoading] = useState(false);
+
+  const { recentFiles, recordFileAccess, removeFileAccess } = useFileAccessHistory();
+  const { selectedItems, setSelectedItems, handleGridSelectionChange, handleListSelectionChange } =
+    useSelection(currentPath);
 
   // =========================================================================
-  // Core data helpers
+  // Data
   // =========================================================================
 
   const loadFiles = async (preserveError = false): Promise<void> => {
@@ -202,10 +188,7 @@ function App(): React.JSX.Element {
     const result = await fetchFiles(currentPath || undefined);
     setFiles(result.files);
     setFolders(result.folders);
-    setFolderTreeByPath((prev) => ({
-      ...prev,
-      [currentPath]: sortFoldersByName(result.folders)
-    }));
+    setFolderTreeByPath((prev) => ({ ...prev, [currentPath]: sortFoldersByName(result.folders) }));
     if (result.error) setError(result.error);
     setLoading(false);
   };
@@ -221,6 +204,7 @@ function App(): React.JSX.Element {
 
   const {
     fileUploadInputRef,
+    folderUploadInputRef,
     uploadItems,
     uploadStats,
     isUploading,
@@ -228,17 +212,13 @@ function App(): React.JSX.Element {
     isUploadDragActive,
     setUploadSummary,
     openFilePicker,
+    openFolderPicker,
     handleUploadFiles,
     uploadFromDataTransfer,
-    handleCancelUpload
-  } = useUploadManager({
-    currentPath,
-    enabled: !!token,
-    setError,
-    loadFiles
-  });
+    handleCancelUpload,
+    dismissUploads
+  } = useUploadManager({ currentPath, enabled: !!token, setError, loadFiles });
 
-  // --- Drive actions ---
   const {
     handleDownload,
     handleDownloadFolder,
@@ -257,22 +237,18 @@ function App(): React.JSX.Element {
     setLoading,
     setError,
     loadFiles,
-    onFileAccess: recordFileAccess
+    onFileAccess: recordFileAccess,
+    confirm
   });
 
   // =========================================================================
-  // Bootstrap & effects
+  // Effects
   // =========================================================================
 
   useEffect(() => {
-    const bootstrap = async (): Promise<void> => {
-      const existingToken = await getToken();
-      if (existingToken) {
-        setToken(existingToken);
-      }
-    };
-
-    void bootstrap();
+    void getToken().then((existing) => {
+      if (existing) setToken(existing);
+    });
   }, []);
 
   useEffect(() => {
@@ -304,23 +280,51 @@ function App(): React.JSX.Element {
   }, [token, driveTab]);
 
   useEffect(() => {
-    localStorage.setItem(VIEW_PREFS_KEY, JSON.stringify({ viewMode, gridSize }));
-  }, [viewMode, gridSize]);
+    localStorage.setItem(VIEW_PREFS_KEY, JSON.stringify({ viewMode, gridSize, sortKey }));
+  }, [viewMode, gridSize, sortKey]);
 
+  // Keep every ancestor of the open folder expanded in the tree.
   useEffect(() => {
     setExpandedFolders((prev) => {
       const next = new Set(prev);
       next.add('');
-      if (!currentPath) return next;
-      const parts = currentPath.split('/').filter(Boolean);
       let acc = '';
-      parts.forEach((part) => {
-        acc = acc ? `${acc}/${part}` : part;
+      for (const segment of pathSegments(currentPath)) {
+        acc = `${acc}/${segment}`;
         next.add(acc);
-      });
+      }
       return next;
     });
   }, [currentPath]);
+
+  // =========================================================================
+  // Navigation
+  // =========================================================================
+
+  const openFolderPath = useCallback((path: string): void => {
+    setDriveTab('my-drive');
+    setCurrentPath(path === '/' ? '' : path);
+    setNavOpen(false);
+  }, []);
+
+  const changeTab = useCallback((tab: DriveTab): void => {
+    setDriveTab(tab);
+    setNavOpen(false);
+  }, []);
+
+  const toggleFolderExpanded = useCallback((path: string): void => {
+    setExpandedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
+
+  const handleOpenSearchFile = (file: SearchFileHit): void => {
+    openFolderPath(file.folderPath);
+    setPreviewFile(file);
+  };
 
   // =========================================================================
   // Auth
@@ -328,17 +332,20 @@ function App(): React.JSX.Element {
 
   const handleAuthenticated = (authToken: string): void => {
     setToken(authToken);
+    setEmail(getEmail());
   };
 
   const handleLogout = (): void => {
     logout();
     setToken(null);
+    setEmail(null);
     setFiles([]);
     setFolders([]);
     setSharedFiles([]);
     setFolderTreeByPath({});
     setExpandedFolders(new Set(['']));
     setCurrentPath('');
+    setDriveTab('my-drive');
   };
 
   const handleAddPasskey = async (): Promise<void> => {
@@ -346,33 +353,17 @@ function App(): React.JSX.Element {
     setError('');
     try {
       await registerPasskey(token);
-      setShareSuccess('Passkey added. You can now sign in with it.');
+      setToast('Passkey added. You can now sign in with it.');
     } catch (caughtError: unknown) {
-      const message =
-        caughtError instanceof Error ? caughtError.message : 'Could not add passkey';
-      setError(message);
+      setError(caughtError instanceof Error ? caughtError.message : 'Could not add passkey');
     }
   };
 
   // =========================================================================
-  // Folder create
+  // Create folder
   // =========================================================================
 
-  const handleCreateFolderOpen = (): void => {
-    setNewFolderName('');
-    setCreateFolderOpen(true);
-  };
-
-  const handleCreateFolderClose = (): void => {
-    setCreateFolderOpen(false);
-  };
-
-  const handleCreateFolderSubmit = async (): Promise<void> => {
-    const name = newFolderName.trim();
-    if (!name) {
-      setError('Folder name is required');
-      return;
-    }
+  const handleCreateFolder = async (name: string): Promise<void> => {
     setError('');
     try {
       const result = await createFolder(name, currentPath || undefined);
@@ -380,572 +371,339 @@ function App(): React.JSX.Element {
         setError(result.error);
         return;
       }
-      handleCreateFolderClose();
+      setCreateFolderOpen(false);
       await loadFiles();
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to create folder';
-      setError(message);
+      setError(err instanceof Error ? err.message : 'Failed to create folder');
     }
   };
 
   // =========================================================================
-  // Context menu
+  // Item actions (menu, ⋯ buttons, selection bar, phone sheet)
   // =========================================================================
 
-  const handleContextMenu = useCallback(
-    (
-      e: React.MouseEvent,
-      target: { type: 'file'; file: DriveFile } | { type: 'folder'; folder: DriveFolder }
-    ) => {
-      const id = target.type === 'file' ? target.file.fileId : target.folder.folderId;
-      if (!selectedItems.has(id)) {
-        setSelectedItems(new Set([id]));
-      }
-      setCtxTarget(target);
-      setCtxPosition({ mouseX: e.clientX, mouseY: e.clientY });
+  const sortedFolders = useMemo(() => sortFolders(folders, sortKey), [folders, sortKey]);
+  const sortedFiles = useMemo(() => sortFiles(files, sortKey), [files, sortKey]);
+
+  /** The single selected item, if exactly one is selected. */
+  const singleSelected = useMemo<ItemTarget | null>(() => {
+    if (selectedItems.size !== 1) return null;
+    const [id] = Array.from(selectedItems);
+    const file = files.find((f) => f.fileId === id);
+    if (file) return { type: 'file', file };
+    const folder = folders.find((f) => f.folderId === id);
+    return folder ? { type: 'folder', folder } : null;
+  }, [selectedItems, files, folders]);
+
+  const handleOpenMenu = useCallback(
+    (anchor: MenuAnchor, target: ItemTarget): void => {
+      const id = itemId(target);
+      if (!selectedItems.has(id)) setSelectedItems(new Set([id]));
+      setMenu({ anchor, target });
     },
     [selectedItems, setSelectedItems]
   );
 
-  const handleCtxClose = (): void => {
-    setCtxTarget(null);
-    setCtxPosition(null);
-  };
-
-  const handleCtxPreview = (): void => {
-    if (ctxTarget?.type === 'file') {
-      setPreviewFile(ctxTarget.file);
-    }
-  };
-
-  const handleCtxRename = (): void => {
-    if (!ctxTarget) return;
-    setRenameTarget(ctxTarget);
-  };
-
-  const handleCtxMoveTo = (): void => {
-    const items: MoveItem[] = [];
-
-    if (selectedItems.size > 1) {
-      const selection = partitionSelection(selectedItems, files, folders);
-      for (const file of selection.files) {
-        items.push({ type: 'file', id: file.fileId, name: file.filename });
+  const runItemAction = (key: ItemActionKey, target: ItemTarget | null): void => {
+    const bulk = selectedItems.size > 1;
+    switch (key) {
+      case 'open':
+        if (target?.type === 'folder') openFolderPath(target.folder.path);
+        return;
+      case 'preview':
+        if (target?.type === 'file') setPreviewFile(target.file);
+        return;
+      case 'share':
+        if (target?.type === 'file') setShareTarget({ type: 'file', file: target.file });
+        return;
+      case 'rename':
+        if (target) setRenameTarget(target);
+        return;
+      case 'move': {
+        const items: MoveItem[] = [];
+        if (bulk) {
+          const selection = partitionSelection(selectedItems, files, folders);
+          selection.files.forEach((f) => items.push({ type: 'file', id: f.fileId, name: f.filename }));
+          selection.folders.forEach((f) => items.push({ type: 'folder', id: f.folderId, path: f.path, name: f.name }));
+        } else if (target?.type === 'file') {
+          items.push({ type: 'file', id: target.file.fileId, name: target.file.filename });
+        } else if (target?.type === 'folder') {
+          items.push({ type: 'folder', id: target.folder.folderId, path: target.folder.path, name: target.folder.name });
+        }
+        if (items.length > 0) {
+          setMoveItems(items);
+          setMoveDialogOpen(true);
+        }
+        return;
       }
-      for (const folder of selection.folders) {
-        items.push({ type: 'folder', id: folder.folderId, path: folder.path, name: folder.name });
-      }
-    } else if (ctxTarget) {
-      if (ctxTarget.type === 'file') {
-        items.push({ type: 'file', id: ctxTarget.file.fileId, name: ctxTarget.file.filename });
-      } else {
-        items.push({
-          type: 'folder',
-          id: ctxTarget.folder.folderId,
-          path: ctxTarget.folder.path,
-          name: ctxTarget.folder.name
-        });
-      }
-    }
-
-    if (items.length > 0) {
-      setMoveItems(items);
-      setMoveDialogOpen(true);
+      case 'download':
+        if (bulk) void handleBulkDownloadAsZip();
+        else if (target?.type === 'file') void handleDownload(target.file);
+        else if (target?.type === 'folder') void handleDownloadFolder(target.folder);
+        return;
+      case 'delete':
+        if (bulk) void handleBulkDelete();
+        else if (target?.type === 'file') void handleDelete(target.file);
+        else if (target?.type === 'folder') void handleDeleteFolder(target.folder);
+        return;
     }
   };
 
-  const handleCtxDownload = (): void => {
-    if (selectedItems.size > 1) {
-      void handleBulkDownloadAsZip();
-    } else if (ctxTarget?.type === 'file') {
-      void handleDownload(ctxTarget.file);
-    }
-  };
-
-  const handleCtxShare = (): void => {
-    if (ctxTarget?.type === 'file') {
-      setShareTarget(ctxTarget);
-    }
-  };
-
-  const handleCtxDelete = (): void => {
-    if (selectedItems.size > 1) {
-      if (!window.confirm(`Delete ${selectedItems.size} selected items?`)) return;
-      void handleBulkDelete();
-    } else if (ctxTarget?.type === 'file') {
-      void handleDelete(ctxTarget.file);
-    } else if (ctxTarget?.type === 'folder') {
-      void handleDeleteFolder(ctxTarget.folder);
-    }
-  };
-
+  // Single-key shortcuts (U / N / R / Esc) on the files view.
   useEffect(() => {
     if (!token || driveTab !== 'my-drive') return;
-
     const handleShortcuts = (event: KeyboardEvent): void => {
-      if (isEditableTarget(event.target)) return;
+      if (event.defaultPrevented || isEditableTarget(event.target)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-
+      // Leave keys alone while a dialog or menu owns focus.
+      if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden)')) return;
       const key = event.key.toLowerCase();
-
       if (key === 'u') {
         event.preventDefault();
         openFilePicker();
-        return;
-      }
-
-      if (key === 'n') {
+      } else if (key === 'n') {
         event.preventDefault();
-        handleCreateFolderOpen();
-        return;
-      }
-
-      if (key === 'r') {
+        setCreateFolderOpen(true);
+      } else if (key === 'r') {
         event.preventDefault();
         void loadFiles();
-        return;
-      }
-
-      if (event.key === 'Escape') {
-        if (isUploading) {
-          handleCancelUpload();
-        } else {
-          handleCtxClose();
-          setSelectedItems(new Set());
-        }
+      } else if (event.key === 'Escape') {
+        if (isUploading) handleCancelUpload();
+        else setSelectedItems(new Set());
       }
     };
-
     window.addEventListener('keydown', handleShortcuts);
-    return (): void => {
-      window.removeEventListener('keydown', handleShortcuts);
-    };
+    return (): void => window.removeEventListener('keydown', handleShortcuts);
   }, [currentPath, driveTab, isUploading, token]);
 
   // =========================================================================
-  // Rename
+  // Rename / move / share
   // =========================================================================
 
   const handleRenameSubmit = async (newName: string): Promise<void> => {
     if (!renameTarget) return;
     setLoading(true);
     setError('');
-
-    let result;
-    if (renameTarget.type === 'file') {
-      result = await renameFileResult(renameTarget.file.fileId, newName);
-    } else {
-      result = await renameFolderResult(renameTarget.folder.path, newName);
-    }
-
+    const result =
+      renameTarget.type === 'file'
+        ? await renameFileResult(renameTarget.file.fileId, newName)
+        : await renameFolderResult(renameTarget.folder.path, newName);
     const hasError = !result.success;
-    if (hasError) {
-      setError(result.error ?? 'Rename failed');
-    }
-
+    if (hasError) setError(result.error ?? 'Rename failed');
     setRenameTarget(null);
     await loadFiles(hasError);
     setLoading(false);
   };
 
-  // =========================================================================
-  // Move
-  // =========================================================================
-
   const handleMoveConfirm = async (destinationPath: string): Promise<void> => {
     setMoveDialogOpen(false);
     setLoading(true);
     setError('');
-
     const errors: string[] = [];
     for (const item of moveItems) {
-      let result;
-      if (item.type === 'file') {
-        result = await moveFileResult(item.id, destinationPath);
-      } else {
-        result = await moveFolderResult(item.path ?? '', destinationPath);
-      }
-      if (!result.success) {
-        errors.push(result.error ?? `Failed to move "${item.name}"`);
-      }
+      const result =
+        item.type === 'file'
+          ? await moveFileResult(item.id, destinationPath)
+          : await moveFolderResult(item.path ?? '', destinationPath);
+      if (!result.success) errors.push(result.error ?? `Failed to move "${item.name}"`);
     }
-
     const hasErrors = errors.length > 0;
-    if (hasErrors) {
-      setError(errors.join('; '));
-    }
-
+    if (hasErrors) setError(errors.join('; '));
     setMoveItems([]);
     setSelectedItems(new Set());
     await loadFiles(hasErrors);
     setLoading(false);
   };
 
-  // =========================================================================
-  // Share
-  // =========================================================================
-
   const handleShareSubmit = async (params: {
     fileId: string;
     shareWithEmail: string;
     permission: SharePermission;
     expiryDays: number;
-  }): Promise<void> => {
-    setShareTarget(null);
-    setLoading(true);
+  }): Promise<boolean> => {
     setError('');
-
-    const result = await shareFileResult(
-      params.fileId,
-      params.shareWithEmail,
-      params.permission,
-      params.expiryDays
-    );
-
+    const result = await shareFileResult(params.fileId, params.shareWithEmail, params.permission, params.expiryDays);
     if (!result.success) {
       setError(result.error ?? 'Share failed');
-    } else {
-      setShareSuccess(`Shared with ${params.shareWithEmail}`);
-      await loadFiles(false);
+      return false;
     }
-
-    setLoading(false);
-  };
-
-  const handleShareChanged = (): void => {
+    setToast(`Shared with ${params.shareWithEmail}`);
     void loadFiles(false);
+    return true;
   };
 
   // =========================================================================
-  // Computed values
+  // Derived
   // =========================================================================
 
-  const handleQuickAccessDownload = async (record: FileAccessRecord): Promise<void> => {
-    await handleDownload({
-      fileId: record.fileId,
-      filename: record.filename,
-      size: 0,
-      createdAt: ''
-    } as DriveFile);
-  };
-
-  const listRows: DriveListRow[] = useMemo(() => {
-    const folderRows: DriveListRow[] = folders.map((f) => ({
-      id: f.folderId,
-      type: 'folder' as const,
-      folder: f
-    }));
-    const fileRows: DriveListRow[] = files.map((f) => ({
-      id: f.fileId,
-      type: 'file' as const,
-      file: f
-    }));
-    const combined = [...folderRows, ...fileRows];
-    combined.sort((a, b) => {
-      const nameA = a.type === 'folder' ? a.folder.name : a.file.filename;
-      const nameB = b.type === 'folder' ? b.folder.name : b.file.filename;
-      return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
-    });
-    return combined;
-  }, [folders, files]);
-
-  const listColumns = useMemo(
-    () =>
-      ListColumnsFactory.create({
-        onDownload: handleDownload,
-        onDelete: handleDelete,
-        onFolderClick: (folder) => setCurrentPath(folder.path),
-        onDownloadFolder: handleDownloadFolder,
-        onDeleteFolder: handleDeleteFolder
-      }),
-    [handleDownload, handleDelete, handleDownloadFolder, handleDeleteFolder]
+  const listRows: DriveListRow[] = useMemo(
+    () => [
+      ...sortedFolders.map((f) => ({ id: f.folderId, type: 'folder' as const, folder: f })),
+      ...sortedFiles.map((f) => ({ id: f.fileId, type: 'file' as const, file: f }))
+    ],
+    [sortedFolders, sortedFiles]
   );
 
-  const handleFolderSelection = useCallback((path: string): void => {
-    setDriveTab('my-drive');
-    setCurrentPath(path);
-  }, []);
+  const selectionActions = getItemActions(singleSelected, selectedItems.size);
+  const menuActions = menu ? getItemActions(menu.target, selectedItems.size) : [];
+  const menuSubtitle =
+    menu && selectedItems.size <= 1 && menu.target.type === 'file' ? formatFileSize(menu.target.file.size) : undefined;
 
-  const handleFolderExpandToggle = useCallback((path: string): void => {
-    setExpandedFolders((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) {
-        next.delete(path);
-      } else {
-        next.add(path);
-      }
-      return next;
-    });
-  }, []);
-
-  const renderFolderTree = useCallback(
-    (parentPath: string, depth = 0): React.ReactNode => {
-      const childFolders = folderTreeByPath[parentPath] ?? [];
-      if (!childFolders.length) {
-        if (depth === 0) {
-          return (
-            <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.5 }}>
-              {loading ? 'Loading folders...' : 'No folders yet'}
-            </Typography>
-          );
-        }
-        return null;
-      }
-
-      return childFolders.map((folder) => {
-        const knownChildren = folderTreeByPath[folder.path] ?? [];
-        const hasKnownChildren = knownChildren.length > 0;
-        const isExpanded = expandedFolders.has(folder.path);
-        const isCurrent = currentPath === folder.path;
-
-        return (
-          <Box key={folder.folderId}>
-            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', pl: 1 + depth * 2 }}>
-              {hasKnownChildren ? (
-                <IconButton
-                  size="small"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleFolderExpandToggle(folder.path);
-                  }}
-                  sx={{ width: 26, height: 26, p: 0, color: 'text.secondary' }}
-                  aria-label={isExpanded ? 'Collapse folder' : 'Expand folder'}
-                >
-                  {isExpanded ? (
-                    <ExpandMoreRoundedIcon sx={{ fontSize: 18 }} />
-                  ) : (
-                    <ChevronRightRoundedIcon sx={{ fontSize: 18 }} />
-                  )}
-                </IconButton>
-              ) : (
-                <Box sx={{ width: 26, height: 26, flexShrink: 0 }} />
-              )}
-              <Button
-                fullWidth
-                size="small"
-                onClick={() => {
-                  handleFolderSelection(folder.path);
-                  setExpandedFolders((prev) => new Set(prev).add(folder.path));
-                }}
-                startIcon={<FolderRoundedIcon sx={{ fontSize: 19, color: '#818CF8' }} />}
-                sx={{
-                  justifyContent: 'flex-start',
-                  py: 0.6,
-                  px: 1.25,
-                  color: 'text.primary',
-                  backgroundColor: isCurrent ? 'action.selected' : 'transparent',
-                  '&:hover': {
-                    backgroundColor: isCurrent ? 'action.selected' : 'action.hover'
-                  }
-                }}
-              >
-                <Typography noWrap variant="body2" sx={{ fontWeight: isCurrent ? 600 : 500 }}>
-                  {folder.name}
-                </Typography>
-              </Button>
-            </Stack>
-            {isExpanded ? renderFolderTree(folder.path, depth + 1) : null}
-          </Box>
-        );
-      });
-    },
-    [
-      currentPath,
-      expandedFolders,
-      folderTreeByPath,
-      handleFolderExpandToggle,
-      handleFolderSelection,
-      loading
-    ]
-  );
+  const segments = pathSegments(currentPath);
+  const folderTitle = segments.length > 0 ? segments[segments.length - 1] : 'My files';
+  const pageTitle = driveTab === 'my-drive' ? folderTitle : TAB_TITLES[driveTab];
 
   // =========================================================================
   // Render
   // =========================================================================
 
   if (!token) {
-    return (
-      <>
-        <CssBaseline />
-        <Box
-          sx={{
-            minHeight: '100vh',
-            px: { xs: 2, sm: 3 },
-            py: 3,
-            display: 'grid',
-            placeItems: 'center'
-          }}
-        >
-          <Box sx={{ width: '100%', maxWidth: 720 }}>
-            <AuthForm onAuthenticated={handleAuthenticated} />
-          </Box>
-        </Box>
-      </>
-    );
+    return <AuthForm onAuthenticated={handleAuthenticated} />;
   }
 
+  const sidebar = (
+    <Sidebar
+      driveTab={driveTab}
+      onTabChange={changeTab}
+      newDisabled={isUploading}
+      onNewFolder={() => {
+        setNavOpen(false);
+        setCreateFolderOpen(true);
+      }}
+      onUploadFiles={() => {
+        setNavOpen(false);
+        openFilePicker();
+      }}
+      onUploadFolder={() => {
+        setNavOpen(false);
+        openFolderPicker();
+      }}
+      folderTreeByPath={folderTreeByPath}
+      expandedFolders={expandedFolders}
+      currentPath={currentPath}
+      loading={loading}
+      onSelectFolder={openFolderPath}
+      onToggleFolder={toggleFolderExpanded}
+    />
+  );
+
   return (
-    <>
-      <CssBaseline />
-      <Box
+    <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
+      <Link
+        href="#main-content"
         sx={{
-          height: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 0
+          position: 'absolute',
+          left: 8,
+          top: -48,
+          zIndex: (t) => t.zIndex.tooltip,
+          px: 2,
+          py: 1,
+          borderRadius: '8px',
+          bgcolor: 'background.paper',
+          boxShadow: 'var(--drive-shadow-2)',
+          '&:focus': { top: 8 }
         }}
       >
+        Skip to content
+      </Link>
+
+      <TopBar
+        email={email}
+        onOpenNav={() => setNavOpen(true)}
+        onOpenFolder={openFolderPath}
+        onOpenFile={handleOpenSearchFile}
+        onOpenAssistant={assistantConfigured ? () => setAssistantOpen(true) : undefined}
+        onAddPasskey={passkeySupported() ? () => void handleAddPasskey() : undefined}
+        onLogout={handleLogout}
+        personalAreaUrl={config.personalAreaUrl}
+      />
+
+      <Box sx={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <Box
-          component="header"
           sx={{
-            px: { xs: 2, md: 3 },
-            py: 1.75,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexShrink: 0
+            display: { xs: 'none', md: 'block' },
+            width: 264,
+            flexShrink: 0,
+            borderRight: 1,
+            borderColor: 'divider',
+            bgcolor: 'background.paper',
+            overflowY: 'auto'
           }}
         >
-          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-            <Box
-              sx={{
-                width: 36,
-                height: 36,
-                borderRadius: '11px',
-                display: 'grid',
-                placeItems: 'center',
-                color: '#fff',
-                background: 'linear-gradient(135deg, #818CF8 0%, #4F46E5 65%, #4338CA 100%)',
-                boxShadow: '0 6px 16px rgba(79, 70, 229, 0.35)'
-              }}
-            >
-              <CloudRoundedIcon sx={{ fontSize: 21 }} />
-            </Box>
-            <Typography variant="h6">Personal Drive</Typography>
-          </Stack>
-          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-            {config.personalAreaUrl && (
-              <Button
-                color="inherit"
-                size="small"
-                href={config.personalAreaUrl}
-                startIcon={<AutoStoriesRoundedIcon />}
-                title="Open My Space — your notes editor"
-              >
-                My Space
-              </Button>
-            )}
-            {passkeySupported() && (
-              <Tooltip title="Add a passkey to this account">
-                <IconButton size="small" onClick={handleAddPasskey}>
-                  <KeyRoundedIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
-            <Button
-              color="inherit"
-              size="small"
-              onClick={handleLogout}
-              startIcon={<LogoutRoundedIcon />}
-            >
-              Log out
-            </Button>
-          </Stack>
+          {sidebar}
         </Box>
+        <Drawer
+          open={navOpen}
+          onClose={() => setNavOpen(false)}
+          sx={{ display: { md: 'none' } }}
+          slotProps={{ paper: { sx: { width: 288 } } }}
+        >
+          {sidebar}
+        </Drawer>
 
         <Box
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            display: 'flex',
-            flexDirection: { xs: 'column', md: 'row' },
-            gap: { xs: 1.5, md: 2.5 },
-            px: { xs: 1.5, md: 3 },
-            pb: { xs: 1.5, md: 2.5 }
-          }}
+          component="main"
+          id="main-content"
+          tabIndex={-1}
+          sx={{ flex: 1, minWidth: 0, overflowY: 'auto', outline: 'none' }}
         >
-          <Box
-            sx={{
-              width: { xs: '100%', md: 256 },
-              flexShrink: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              minHeight: 0,
-              maxHeight: { md: '100%' }
-            }}
-          >
-            <List dense disablePadding sx={{ mb: 1 }}>
-              <ListItemButton
-                selected={driveTab === 'my-drive'}
-                onClick={() => setDriveTab('my-drive')}
-                sx={{ mb: 0.5, py: 1 }}
-              >
-                <ListItemIcon sx={{ minWidth: 36 }}>
-                  <FolderRoundedIcon
-                    sx={{ fontSize: 21, color: driveTab === 'my-drive' ? 'primary.main' : 'text.secondary' }}
-                  />
-                </ListItemIcon>
-                <ListItemText
-                  primary="My files"
-                  slotProps={{ primary: { variant: 'body2', sx: { fontWeight: 600 } } }}
-                />
-              </ListItemButton>
-              <ListItemButton
-                selected={driveTab === 'shared-with-me'}
-                onClick={() => setDriveTab('shared-with-me')}
-                sx={{ py: 1 }}
-              >
-                <ListItemIcon sx={{ minWidth: 36 }}>
-                  <FolderSharedRoundedIcon
-                    sx={{
-                      fontSize: 21,
-                      color: driveTab === 'shared-with-me' ? 'primary.main' : 'text.secondary'
-                    }}
-                  />
-                </ListItemIcon>
-                <ListItemText
-                  primary="Shared with me"
-                  slotProps={{ primary: { variant: 'body2', sx: { fontWeight: 600 } } }}
-                />
-              </ListItemButton>
-            </List>
-
-            {driveTab === 'my-drive' && (
-              <>
-                <Typography
-                  variant="overline"
-                  sx={{ px: 1.5, color: 'text.secondary', letterSpacing: '0.08em', lineHeight: 2.2 }}
-                >
-                  Folders
+          <Stack spacing={2.5} sx={{ px: { xs: 2, md: 4 }, pt: 3, pb: { xs: 14, md: 6 }, maxWidth: 1600, mx: 'auto' }}>
+            <Box sx={{ display: 'flex', alignItems: 'flex-end', flexWrap: 'wrap', gap: 1.5 }}>
+              <Box sx={{ mr: 'auto', minWidth: 0 }}>
+                {driveTab === 'my-drive' && segments.length > 0 && (
+                  <Breadcrumbs
+                    aria-label="Folder path"
+                    separator={<ChevronRightRoundedIcon sx={{ fontSize: 16 }} aria-hidden />}
+                    sx={{ mb: 0.5, '& .MuiBreadcrumbs-ol': { flexWrap: 'wrap' } }}
+                  >
+                    <Link component="button" type="button" underline="hover" color="text.secondary" onClick={() => openFolderPath('')} sx={{ fontSize: '0.875rem' }}>
+                      My files
+                    </Link>
+                    {segments.slice(0, -1).map((segment, index) => {
+                      const target = `/${segments.slice(0, index + 1).join('/')}`;
+                      return (
+                        <Link key={target} component="button" type="button" underline="hover" color="text.secondary" onClick={() => openFolderPath(target)} sx={{ fontSize: '0.875rem' }}>
+                          {segment}
+                        </Link>
+                      );
+                    })}
+                    <Typography aria-current="page" color="text.primary" sx={{ fontSize: '0.875rem' }}>
+                      {folderTitle}
+                    </Typography>
+                  </Breadcrumbs>
+                )}
+                <Typography variant="h5" component="h1" noWrap>
+                  {pageTitle}
                 </Typography>
-                <Button
-                  fullWidth
-                  size="small"
-                  onClick={() => handleFolderSelection('')}
-                  startIcon={<FolderRoundedIcon sx={{ fontSize: 19, color: '#818CF8' }} />}
-                  sx={{
-                    justifyContent: 'flex-start',
-                    py: 0.6,
-                    px: 1.5,
-                    color: 'text.primary',
-                    backgroundColor: currentPath === '' ? 'action.selected' : 'transparent',
-                    '&:hover': {
-                      backgroundColor: currentPath === '' ? 'action.selected' : 'action.hover'
-                    }
-                  }}
-                >
-                  <Typography noWrap variant="body2" sx={{ fontWeight: currentPath === '' ? 600 : 500 }}>
-                    All files
-                  </Typography>
-                </Button>
-                <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 0.5 }}>
-                  {renderFolderTree('', 0)}
-                </Box>
-              </>
-            )}
-          </Box>
+              </Box>
+              {driveTab === 'my-drive' && (
+                <Stack direction="row" spacing={1} sx={{ display: { xs: 'none', md: 'flex' } }}>
+                  <Button
+                    variant="outlined"
+                    color="inherit"
+                    startIcon={<CreateNewFolderRoundedIcon aria-hidden />}
+                    onClick={() => setCreateFolderOpen(true)}
+                    disabled={isUploading}
+                  >
+                    New folder
+                  </Button>
+                  <Button
+                    variant="contained"
+                    startIcon={<CloudUploadRoundedIcon aria-hidden />}
+                    onClick={openFilePicker}
+                    disabled={isUploading}
+                  >
+                    Upload
+                  </Button>
+                </Stack>
+              )}
+            </Box>
 
-          <Stack spacing={1.5} sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-            {error && <Alert severity="error">{error}</Alert>}
+            {error && (
+              <Alert severity="error" onClose={() => setError('')}>
+                {error}
+              </Alert>
+            )}
             {uploadSummary && (
               <Alert severity="info" onClose={() => setUploadSummary('')}>
                 {uploadSummary}
@@ -953,410 +711,187 @@ function App(): React.JSX.Element {
             )}
 
             {driveTab === 'my-drive' && (
-              <input
-                ref={fileUploadInputRef}
-                type="file"
-                hidden
-                multiple
-                onChange={(event) => {
-                  void handleUploadFiles(event);
-                }}
-              />
-            )}
-
-            <UploadProgressPanel
-              uploadItems={uploadItems}
-              uploadStats={uploadStats}
-              isUploading={isUploading}
-              onCancelUpload={handleCancelUpload}
-            />
-
-            {driveTab === 'my-drive' && (
-              <QuickAccessPanel
-                recentFiles={recentFiles}
-                onOpenFile={(record) => {
-                  void handleQuickAccessDownload(record);
-                }}
-                onRemoveFile={(record) => {
-                  removeFileAccess(record.fileId);
-                }}
-              />
-            )}
-
-            {driveTab === 'my-drive' ? (
-              <Paper
-                key="my-drive"
-                elevation={0}
-                sx={{
-                  borderRadius: '16px',
-                  boxShadow: '0 1px 3px rgba(18, 22, 39, 0.06), 0 10px 30px rgba(18, 22, 39, 0.05)',
-                  p: { xs: 1.5, md: 2.5 },
-                  display: 'flex',
-                  flexDirection: 'column',
-                  minHeight: 0,
-                  flex: 1
-                }}
-              >
-                <Stack
-                  direction={{ xs: 'column', sm: 'row' }}
-                  spacing={1.5}
-                  sx={{ justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' }, mb: 2 }}
-                >
-                  <Breadcrumbs
-                    separator={<ChevronRightRoundedIcon sx={{ fontSize: 16, color: 'text.disabled' }} />}
-                    aria-label="Current folder path"
-                    sx={{ minWidth: 0 }}
-                  >
-                    {currentPath ? (
-                      <Link
-                        component="button"
-                        type="button"
-                        underline="hover"
-                        color="text.secondary"
-                        onClick={() => handleFolderSelection('')}
-                        sx={{ fontWeight: 500, fontSize: '0.95rem' }}
-                      >
-                        My files
-                      </Link>
-                    ) : (
-                      <Typography sx={{ fontWeight: 600, fontSize: '0.95rem' }}>
-                        My files
-                      </Typography>
-                    )}
-                    {currentPath
-                      .split('/')
-                      .filter(Boolean)
-                      .map((segment, index, segments) => {
-                        const target = segments.slice(0, index + 1).join('/');
-                        const isLast = index === segments.length - 1;
-                        return isLast ? (
-                          <Typography key={target} noWrap sx={{ fontWeight: 600, fontSize: '0.95rem' }}>
-                            {segment}
-                          </Typography>
-                        ) : (
-                          <Link
-                            key={target}
-                            component="button"
-                            type="button"
-                            underline="hover"
-                            color="text.secondary"
-                            onClick={() => handleFolderSelection(target)}
-                            sx={{ fontWeight: 500, fontSize: '0.95rem' }}
-                          >
-                            {segment}
-                          </Link>
-                        );
-                      })}
-                  </Breadcrumbs>
-                  <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', alignItems: 'center' }}>
-                    {isUploading && (
-                      <Button size="small" color="error" onClick={handleCancelUpload}>
-                        Cancel upload
-                      </Button>
-                    )}
-                    <Tooltip title="New folder (N)">
-                      <Button
-                        variant="outlined"
-                        size="small"
-                        startIcon={<CreateNewFolderRoundedIcon />}
-                        onClick={handleCreateFolderOpen}
-                        disabled={loading || isUploading}
-                      >
-                        New folder
-                      </Button>
-                    </Tooltip>
-                    <Tooltip title="Upload files (U)">
-                      <Button
-                        variant="contained"
-                        size="small"
-                        startIcon={<CloudUploadRoundedIcon />}
-                        disabled={loading || isUploading}
-                        onClick={openFilePicker}
-                      >
-                        Upload
-                      </Button>
-                    </Tooltip>
-                    <ToggleButtonGroup
-                      value={viewMode}
-                      exclusive
-                      onChange={(_, next) => next != null && setViewMode(next)}
-                      size="small"
-                      aria-label="View mode"
-                    >
-                      <ToggleButton value="grid" aria-label="Grid view">
-                        <GridViewRoundedIcon fontSize="small" />
-                      </ToggleButton>
-                      <ToggleButton value="list" aria-label="List view">
-                        <ViewListRoundedIcon fontSize="small" />
-                      </ToggleButton>
-                    </ToggleButtonGroup>
-                    {viewMode === 'grid' && (
-                      <ToggleButtonGroup
-                        value={gridSize}
-                        exclusive
-                        onChange={(_, next) => next != null && setGridSize(next)}
-                        size="small"
-                        aria-label="Grid size"
-                      >
-                        <ToggleButton value="small" aria-label="Small grid">
-                          <GridViewRoundedIcon sx={{ fontSize: 16 }} />
-                        </ToggleButton>
-                        <ToggleButton value="medium" aria-label="Medium grid">
-                          <GridViewRoundedIcon sx={{ fontSize: 20 }} />
-                        </ToggleButton>
-                        <ToggleButton value="large" aria-label="Large grid">
-                          <GridViewRoundedIcon sx={{ fontSize: 24 }} />
-                        </ToggleButton>
-                      </ToggleButtonGroup>
-                    )}
-                  </Stack>
-                </Stack>
-                <Box sx={{ flex: 1, minHeight: { xs: 320, md: 0 }, overflowY: 'auto', pr: 0.25 }}>
-                  {viewMode === 'grid' ? (
-                    <GridLayout
-                      files={files}
-                      folders={folders}
-                      loading={loading}
-                      selectedItems={selectedItems}
-                      onDownload={handleDownload}
-                      onDelete={handleDelete}
-                      onFolderClick={(folder) => handleFolderSelection(folder.path)}
-                      onDownloadFolder={handleDownloadFolder}
-                      onDeleteFolder={handleDeleteFolder}
-                      onContextMenu={handleContextMenu}
-                      onSelectionChange={handleGridSelectionChange}
-                      onFilePreview={setPreviewFile}
-                      onDrop={handleDrop}
-                      onExternalDropUpload={(folder, dataTransfer) => {
-                        void uploadFromDataTransfer(dataTransfer, folder.path);
-                      }}
-                      getDownloadUrl={getFileDownloadUrl}
-                      gridSize={gridSize}
-                    />
-                  ) : (
-                    <ListLayout
-                      rows={listRows}
-                      columns={listColumns}
-                      loading={loading}
-                      selectedItems={selectedItems}
-                      onFolderClick={(folder) => handleFolderSelection(folder.path)}
-                      onFileOpen={setPreviewFile}
-                      onContextMenu={handleContextMenu}
-                      onSelectionChange={handleListSelectionChange}
-                    />
-                  )}
-                </Box>
-              </Paper>
-            ) : (
-              <Paper
-                key="shared-with-me"
-                elevation={0}
-                sx={{
-                  borderRadius: '16px',
-                  boxShadow: '0 1px 3px rgba(18, 22, 39, 0.06), 0 10px 30px rgba(18, 22, 39, 0.05)',
-                  p: { xs: 1.5, md: 2.5 },
-                  display: 'flex',
-                  flexDirection: 'column',
-                  minHeight: 0,
-                  flex: 1
-                }}
-              >
-                <Typography variant="subtitle1" sx={{ mb: 1.5 }}>
-                  Shared with me
-                </Typography>
-                {sharedLoading ? (
-                  <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-                    <CircularProgress />
-                  </Box>
-                ) : sharedFiles.length === 0 ? (
-                  <Stack spacing={1} sx={{ alignItems: 'center', py: 8 }}>
-                    <Box
-                      sx={{
-                        width: 64,
-                        height: 64,
-                        borderRadius: '20px',
-                        display: 'grid',
-                        placeItems: 'center',
-                        bgcolor: (t) => alpha(t.palette.primary.main, 0.08)
-                      }}
-                    >
-                      <FolderSharedRoundedIcon sx={{ fontSize: 32, color: 'primary.main' }} />
-                    </Box>
-                    <Typography sx={{ fontWeight: 600 }}>Nothing shared yet</Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      Files that others share with you will show up here.
-                    </Typography>
-                  </Stack>
+              <>
+                {selectedItems.size > 0 ? (
+                  <SelectionBar
+                    count={selectedItems.size}
+                    actions={selectionActions}
+                    onAction={(key) => runItemAction(key, singleSelected)}
+                    onClear={() => setSelectedItems(new Set())}
+                  />
                 ) : (
-                  <Box sx={{ flex: 1, minHeight: { xs: 320, md: 0 }, overflowY: 'auto', pr: 0.25 }}>
-                    <List disablePadding>
-                      {sharedFiles.map((sf) => (
-                        <ListItem
-                          key={sf.fileId}
-                          secondaryAction={
-                            sf.permission === 'download' || sf.permission === 'edit' ? (
-                              <Tooltip title="Download">
-                                <IconButton
-                                  size="small"
-                                  onClick={() =>
-                                    void handleDownload({
-                                      fileId: sf.fileId,
-                                      filename: sf.filename,
-                                      size: 0,
-                                      createdAt: ''
-                                    } as DriveFile)
-                                  }
-                                >
-                                  <DownloadRoundedIcon fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-                            ) : null
-                          }
-                          sx={{
-                            borderRadius: '12px',
-                            mb: 0.5,
-                            transition: 'background-color 0.15s',
-                            '&:hover': { bgcolor: 'action.hover' }
-                          }}
-                        >
-                          <ListItemIcon sx={{ minWidth: 52 }}>
-                            <Avatar
-                              sx={{
-                                width: 38,
-                                height: 38,
-                                bgcolor: (t) => alpha(t.palette.primary.main, 0.1),
-                                color: 'primary.main',
-                                fontWeight: 700,
-                                fontSize: '0.95rem'
-                              }}
-                            >
-                              {(sf.sharedByEmail || '?').charAt(0).toUpperCase()}
-                            </Avatar>
-                          </ListItemIcon>
-                          <ListItemText
-                            primary={
-                              <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-                                <InsertDriveFileRoundedIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
-                                <Typography component="span" noWrap sx={{ fontWeight: 600 }}>
-                                  {sf.filename}
-                                </Typography>
-                              </Stack>
-                            }
-                            secondary={
-                              <Stack component="span" direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
-                                <Typography component="span" variant="caption" color="text.secondary">
-                                  From {sf.sharedByEmail}
-                                </Typography>
-                                <Chip
-                                  label={sf.permission === 'read' ? 'View' : sf.permission === 'download' ? 'Download' : 'Edit'}
-                                  size="small"
-                                  sx={{
-                                    height: 20,
-                                    fontSize: '0.7rem',
-                                    bgcolor: (t) => alpha(t.palette.primary.main, 0.08),
-                                    color: 'primary.dark'
-                                  }}
-                                />
-                                <Typography component="span" variant="caption" color="text.secondary">
-                                  Expires {formatDate(sf.expiresAt)}
-                                </Typography>
-                              </Stack>
-                            }
-                          />
-                        </ListItem>
-                      ))}
-                    </List>
-                  </Box>
+                  <DriveToolbar
+                    folderCount={folders.length}
+                    fileCount={files.length}
+                    viewMode={viewMode}
+                    onViewModeChange={setViewMode}
+                    gridSize={gridSize}
+                    onGridSizeChange={setGridSize}
+                    sortKey={sortKey}
+                    onSortKeyChange={setSortKey}
+                  />
                 )}
-              </Paper>
+                {viewMode === 'grid' ? (
+                  <GridLayout
+                    files={sortedFiles}
+                    folders={sortedFolders}
+                    loading={loading}
+                    selectedItems={selectedItems}
+                    gridSize={gridSize}
+                    onOpenFolder={(folder) => openFolderPath(folder.path)}
+                    onPreviewFile={setPreviewFile}
+                    onToggleSelect={(id) => handleGridSelectionChange(id, true)}
+                    onOpenMenu={handleOpenMenu}
+                    onDrop={handleDrop}
+                    onExternalDropUpload={(folder, dataTransfer) => {
+                      void uploadFromDataTransfer(dataTransfer, folder.path);
+                    }}
+                    getDownloadUrl={getFileDownloadUrl}
+                    onUpload={openFilePicker}
+                    onNewFolder={() => setCreateFolderOpen(true)}
+                  />
+                ) : (
+                  <ListLayout
+                    rows={listRows}
+                    loading={loading}
+                    selectedItems={selectedItems}
+                    onOpenFolder={(folder) => openFolderPath(folder.path)}
+                    onPreviewFile={setPreviewFile}
+                    onOpenMenu={handleOpenMenu}
+                    onSelectionChange={handleListSelectionChange}
+                  />
+                )}
+              </>
+            )}
+
+            {driveTab === 'shared-with-me' && (
+              <SharedWithMeView
+                files={sharedFiles}
+                loading={sharedLoading}
+                onDownload={(file) => void handleDownload(fileStub(file.fileId, file.filename))}
+              />
+            )}
+
+            {driveTab === 'recent' && (
+              <RecentFilesView
+                recentFiles={recentFiles}
+                onOpenFile={(record: FileAccessRecord) => void handleDownload(fileStub(record.fileId, record.filename))}
+                onRemoveFile={(record) => removeFileAccess(record.fileId)}
+              />
             )}
           </Stack>
         </Box>
-
-        <Dialog open={createFolderOpen} onClose={handleCreateFolderClose} maxWidth="xs" fullWidth>
-          <DialogTitle>New folder</DialogTitle>
-          <DialogContent>
-            <Stack spacing={2} sx={{ pt: 1 }}>
-              <Typography variant="body2" color="text.secondary">
-                Create in: {currentPath || '/'}
-              </Typography>
-              <TextField
-                autoFocus
-                label="Folder name"
-                value={newFolderName}
-                onChange={(e) => setNewFolderName(e.target.value)}
-                placeholder="e.g. Documents"
-                fullWidth
-                required
-              />
-            </Stack>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={handleCreateFolderClose}>Cancel</Button>
-            <Button onClick={handleCreateFolderSubmit} variant="contained">
-              Create
-            </Button>
-          </DialogActions>
-        </Dialog>
-
-        <ContextMenu
-            target={ctxTarget}
-            position={ctxPosition}
-            selectedCount={selectedItems.size}
-            showDownload={
-              (ctxTarget?.type === 'file' && selectedItems.size <= 1) ||
-              selectedItems.size > 1
-            }
-            downloadLabel={
-              selectedItems.size > 1
-                ? `Download as ZIP (${selectedItems.size} items)`
-                : 'Download'
-            }
-            onClose={handleCtxClose}
-            onPreview={handleCtxPreview}
-            onRename={handleCtxRename}
-            onMoveTo={handleCtxMoveTo}
-            onDownload={handleCtxDownload}
-            onShare={handleCtxShare}
-            onDelete={handleCtxDelete}
-          />
-
-          <RenameDialog
-            target={renameTarget}
-            onClose={() => setRenameTarget(null)}
-            onSubmit={handleRenameSubmit}
-          />
-
-          <MoveDialog
-            open={moveDialogOpen}
-            items={moveItems}
-            onClose={() => {
-              setMoveDialogOpen(false);
-              setMoveItems([]);
-            }}
-            onConfirm={handleMoveConfirm}
-          />
-
-          <ShareDialog
-            target={shareTarget}
-            onClose={() => setShareTarget(null)}
-            onSubmit={handleShareSubmit}
-            onShareChanged={handleShareChanged}
-          />
-
-          <PreviewModal
-            file={previewFile}
-            onClose={() => setPreviewFile(null)}
-            getDownloadUrl={getFileDownloadUrl}
-            onDownload={handleDownload}
-          />
-
-          <SuccessToast message={shareSuccess} onClose={() => setShareSuccess('')} />
-
-          {assistantConfigured && <Assistant onApplied={() => loadFiles()} />}
       </Box>
+
+      <MobileNav driveTab={driveTab} onTabChange={changeTab} />
+
+      {driveTab === 'my-drive' && (
+        <Fab
+          variant="extended"
+          color="primary"
+          onClick={openFilePicker}
+          disabled={isUploading}
+          sx={{
+            display: { xs: 'inline-flex', md: 'none' },
+            position: 'fixed',
+            right: 16,
+            bottom: 'calc(80px + env(safe-area-inset-bottom))',
+            height: 56,
+            borderRadius: '18px',
+            gap: 1,
+            boxShadow: 'var(--drive-shadow-3)'
+          }}
+        >
+          <CloudUploadRoundedIcon aria-hidden />
+          Upload
+        </Fab>
+      )}
+
+      <input
+        ref={fileUploadInputRef}
+        type="file"
+        hidden
+        multiple
+        aria-hidden
+        tabIndex={-1}
+        onChange={(event) => void handleUploadFiles(event)}
+      />
+      <input
+        ref={(element) => {
+          folderUploadInputRef.current = element;
+          // React has no typed prop for directory pickers; set the attribute directly.
+          element?.setAttribute('webkitdirectory', '');
+        }}
+        type="file"
+        hidden
+        multiple
+        aria-hidden
+        tabIndex={-1}
+        onChange={(event) => void handleUploadFiles(event)}
+      />
+
+      <UploadProgressPanel
+        uploadItems={uploadItems}
+        uploadStats={uploadStats}
+        isUploading={isUploading}
+        onCancelUpload={handleCancelUpload}
+        onDismiss={dismissUploads}
+      />
+
+      <ContextMenu
+        anchor={menu?.anchor ?? null}
+        actions={menuActions}
+        title={menu ? (selectedItems.size > 1 ? `${selectedItems.size} items selected` : itemName(menu.target)) : undefined}
+        subtitle={menuSubtitle}
+        onAction={(key) => runItemAction(key, menu?.target ?? null)}
+        onClose={() => setMenu(null)}
+      />
+
+      <NewFolderDialog
+        open={createFolderOpen}
+        parentPath={currentPath}
+        onClose={() => setCreateFolderOpen(false)}
+        onCreate={(name) => void handleCreateFolder(name)}
+      />
+
+      <RenameDialog target={renameTarget} onClose={() => setRenameTarget(null)} onSubmit={handleRenameSubmit} />
+
+      <MoveDialog
+        open={moveDialogOpen}
+        items={moveItems}
+        onClose={() => {
+          setMoveDialogOpen(false);
+          setMoveItems([]);
+        }}
+        onConfirm={handleMoveConfirm}
+      />
+
+      <ShareDialog
+        target={shareTarget}
+        onClose={() => setShareTarget(null)}
+        onSubmit={handleShareSubmit}
+        onShareChanged={() => void loadFiles(false)}
+      />
+
+      <PreviewModal
+        file={previewFile}
+        siblings={sortedFiles}
+        folderPath={currentPath}
+        onNavigate={setPreviewFile}
+        onClose={() => setPreviewFile(null)}
+        getDownloadUrl={getFileDownloadUrl}
+        onDownload={handleDownload}
+        onShare={(file) => setShareTarget({ type: 'file', file })}
+      />
+
+      <SuccessToast message={toast} onClose={() => setToast('')} />
+
+      {assistantConfigured && (
+        <Assistant open={assistantOpen} onClose={() => setAssistantOpen(false)} onApplied={() => loadFiles()} />
+      )}
+
       <UploadDropOverlay visible={driveTab === 'my-drive' && isUploadDragActive} />
-    </>
+    </Box>
   );
 }
 

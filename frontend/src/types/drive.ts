@@ -58,7 +58,24 @@ export function driveFileFromUnknown(value: unknown): DriveFile | null {
 export function formatFileSize(size: number): string {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+// ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+
+/** A file hit from GET /v2/search, with the path of the folder it lives in. */
+export interface SearchFileHit extends DriveFile {
+  /** Containing folder, slash-joined from the root ('' for the root). */
+  folderPath: string;
+}
+
+export interface SearchResults {
+  folders: DriveFolder[];
+  files: SearchFileHit[];
+  truncated: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -74,15 +91,10 @@ export type DriveListRow =
 // UI interaction targets
 // ---------------------------------------------------------------------------
 
-export type ContextMenuTarget =
-  | { type: 'file'; file: DriveFile }
-  | { type: 'folder'; folder: DriveFolder }
-  | null;
-
-export interface ContextMenuPosition {
-  mouseX: number;
-  mouseY: number;
-}
+/** Where an item-actions menu opens: at the pointer, or attached to a button. */
+export type MenuAnchor =
+  | { kind: 'point'; x: number; y: number }
+  | { kind: 'element'; element: HTMLElement };
 
 export type RenameTarget =
   | { type: 'file'; file: DriveFile }
@@ -149,3 +161,10 @@ export interface PublicLinkInfo {
   downloadCount: number;
   expiresAt: string;
 }
+
+// ---------------------------------------------------------------------------
+// Navigation
+// ---------------------------------------------------------------------------
+
+/** The top-level views in the sidebar / bottom navigation. */
+export type DriveTab = 'my-drive' | 'shared-with-me' | 'recent';

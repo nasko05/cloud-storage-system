@@ -13,13 +13,19 @@ import json
 from collections import defaultdict
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import storage
 from ..errors import ApiError
 from ..models import File, Folder
-from ..services import ROOT_FOLDER_ID, require_owned_file
+from ..services import (
+    ROOT_FOLDER_ID,
+    folder_index,
+    path_of_folder,
+    require_owned_file,
+    search_files_by_name,
+)
 from .extract import MAX_READ_BYTES, extract_text
 from .pathutil import find_child_folder, path_segments
 
@@ -264,20 +270,13 @@ def _search_files(db: Session, owner_id: str, args: dict[str, Any]) -> str:
     query = args.get("query")
     if not isinstance(query, str) or not query.strip():
         raise ApiError(400, "search_files requires a `query`")
-    needle = query.strip().lower()
-    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    rows = db.execute(
-        select(File)
-        .where(File.owner_id == owner_id, func.lower(File.filename).like(f"%{escaped}%", escape="\\"))
-        .order_by(func.lower(File.filename))
-        .limit(SEARCH_LIMIT + 1)
-    ).scalars().all()
+    rows = search_files_by_name(db, owner_id, query, SEARCH_LIMIT + 1)
     if not rows:
         return f'No files match "{query}".'
 
-    index = _folder_index(db, owner_id)
+    index = folder_index(db, owner_id)
     lines = [
-        f"{_path_of_folder(index, row.parent_folder_id)}/{row.filename}  "
+        f"{path_of_folder(index, row.parent_folder_id)}/{row.filename}  "
         f"[file id={row.id} type={row.content_type} size={row.size}]"
         for row in rows[:SEARCH_LIMIT]
     ]
@@ -285,30 +284,6 @@ def _search_files(db: Session, owner_id: str, args: dict[str, Any]) -> str:
     if len(rows) > SEARCH_LIMIT:
         out += f"\n…(more than {SEARCH_LIMIT} matches; refine the query)"
     return out
-
-
-def _folder_index(db: Session, owner_id: str) -> dict[str, tuple[str, str]]:
-    rows = db.execute(
-        select(Folder.id, Folder.name, Folder.parent_folder_id).where(Folder.owner_id == owner_id)
-    ).all()
-    return {row.id: (row.name, row.parent_folder_id) for row in rows}
-
-
-def _path_of_folder(index: dict[str, tuple[str, str]], folder_id: str) -> str:
-    if folder_id == ROOT_FOLDER_ID:
-        return ""
-    parts: list[str] = []
-    seen: set[str] = set()
-    current = folder_id
-    while current and current != ROOT_FOLDER_ID and current not in seen:
-        seen.add(current)
-        entry = index.get(current)
-        if entry is None:
-            break
-        name, parent = entry
-        parts.append(name)
-        current = parent
-    return "/" + "/".join(reversed(parts))
 
 
 # --- Proposals --------------------------------------------------------------

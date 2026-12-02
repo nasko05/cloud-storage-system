@@ -286,3 +286,66 @@ def move_or_rename_folder_core(
     folder.parent_folder_id = target_parent
     db.flush()
     return folder, True
+
+
+# --- Name search -------------------------------------------------------------
+
+def _like_contains(needle: str) -> str:
+    """A ``LIKE`` pattern matching ``needle`` anywhere, with the wildcard
+    characters escaped (use with ``escape="\\\\"``)."""
+    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def search_files_by_name(db: Session, owner_id: str, query: str, limit: int) -> list[File]:
+    """Case-insensitive substring match on file names, alphabetical."""
+    pattern = _like_contains(query.strip().lower())
+    return list(
+        db.execute(
+            select(File)
+            .where(File.owner_id == owner_id, func.lower(File.filename).like(pattern, escape="\\"))
+            .order_by(func.lower(File.filename), File.id)
+            .limit(limit)
+        ).scalars().all()
+    )
+
+
+def search_folders_by_name(db: Session, owner_id: str, query: str, limit: int) -> list[Folder]:
+    """Case-insensitive substring match on folder names, alphabetical."""
+    pattern = _like_contains(query.strip().lower())
+    return list(
+        db.execute(
+            select(Folder)
+            .where(Folder.owner_id == owner_id, func.lower(Folder.name).like(pattern, escape="\\"))
+            .order_by(func.lower(Folder.name), Folder.id)
+            .limit(limit)
+        ).scalars().all()
+    )
+
+
+def folder_index(db: Session, owner_id: str) -> dict[str, tuple[str, str]]:
+    """``folder_id -> (name, parent_folder_id)`` for every folder a user owns."""
+    rows = db.execute(
+        select(Folder.id, Folder.name, Folder.parent_folder_id).where(Folder.owner_id == owner_id)
+    ).all()
+    return {row.id: (row.name, row.parent_folder_id) for row in rows}
+
+
+def path_of_folder(index: dict[str, tuple[str, str]], folder_id: str) -> str:
+    """The slash path of a folder (``""`` for the root), resolved from ``index``.
+
+    Stops at a cycle or a dangling parent instead of looping or raising."""
+    if folder_id == ROOT_FOLDER_ID:
+        return ""
+    parts: list[str] = []
+    seen: set[str] = set()
+    current = folder_id
+    while current and current != ROOT_FOLDER_ID and current not in seen:
+        seen.add(current)
+        entry = index.get(current)
+        if entry is None:
+            break
+        name, parent = entry
+        parts.append(name)
+        current = parent
+    return "/" + "/".join(reversed(parts))

@@ -95,3 +95,6 @@ export const logout = (): void => {
 };
 
 export const getToken = async (): Promise<string | null> => localStorage.getItem(TOKEN_KEY);
+
+/** The signed-in account's email, if the sign-in flow recorded one. */
+export const getEmail = (): string | null => localStorage.getItem(EMAIL_KEY);
