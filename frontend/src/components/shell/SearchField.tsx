@@ -103,9 +103,13 @@ export function SearchField({
   const hasQuery = inputValue.trim().length > 0;
 
   return (
-    <Autocomplete<SearchOption, false, false, true>
-      freeSolo
+    // Not freeSolo: in that mode MUI hides the popup when there are no
+    // options, so "no matches" and errors would never be shown.
+    <Autocomplete<SearchOption, false, false, false>
       open={open && hasQuery}
+      autoHighlight
+      clearOnBlur={false}
+      forcePopupIcon={false}
       onOpen={() => setOpen(true)}
       onClose={() => setOpen(false)}
       value={null}
@@ -114,7 +118,7 @@ export function SearchField({
         if (reason !== 'reset') setInputValue(value);
       }}
       onChange={(_event, value) => {
-        if (!value || typeof value === 'string') return;
+        if (!value) return;
         setInputValue('');
         setOpen(false);
         inputRef.current?.blur();
@@ -139,10 +143,9 @@ export function SearchField({
           </Box>
         </Box>
       )}
-      getOptionLabel={(option) =>
-        typeof option === 'string' ? option : option.kind === 'folder' ? option.folder.name : option.file.filename
-      }
-      getOptionKey={(option) => (typeof option === 'string' ? option : optionKey(option))}
+      getOptionLabel={(option) => (option.kind === 'folder' ? option.folder.name : option.file.filename)}
+      getOptionKey={optionKey}
+      isOptionEqualToValue={(a, b) => optionKey(a) === optionKey(b)}
       loading={loading}
       loadingText="Searching…"
       noOptionsText={error || 'No files or folders match'}

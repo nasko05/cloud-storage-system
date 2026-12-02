@@ -10,7 +10,10 @@ image on one server**. No cloud account required.
 - Sharing to specific users with permission (read / download / edit) + expiry
 - Public links with optional password and expiry, plus a no-login download page
 - Bulk ZIP download of selected files/folders (async, in-process worker)
-- Grid/list views, context menu, drag/drop move, drag/drop upload, progress + cancel
+- Name search across the whole drive (folders and files)
+- Grid/list views, item menus and a selection bar (no right-click needed),
+  drag/drop move, drag/drop or picker upload, progress + cancel
+- Light and dark themes, a phone layout, and WCAG 2.2 AA contrast and focus
 
 ## Stack
 
@@ -46,8 +49,8 @@ walkthrough with antivirus and an auto-deploy pipeline, see
 
 ## AI assistant
 
-The drive ships an optional in-app **AI organizer** (the spark button,
-bottom-right). Describe how you'd like things tidied — "sort everything into
+The drive ships an optional in-app **AI organizer** ("Organize with AI" in the
+top bar). Describe how you'd like things tidied — "sort everything into
 folders by type", "group my 2026 tax documents" — and it proposes a plan of new
 folders, moves, and renames that you **approve before anything changes**.
 

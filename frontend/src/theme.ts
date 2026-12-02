@@ -10,6 +10,9 @@ import type { FileTileColors, FileTileKind } from './theme-augment';
  * it sits on; borders and icons that convey meaning are at least 3:1.
  */
 
+/** localStorage key for the user's light / dark / system choice. */
+export const COLOR_MODE_STORAGE_KEY = 'drive.colorMode';
+
 const FONT_STACK =
   "'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 
