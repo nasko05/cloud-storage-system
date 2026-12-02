@@ -24,6 +24,8 @@ type AuthMode = 'login' | 'register' | 'confirm';
 
 export interface AuthFormProps {
   onAuthenticated: (token: string) => void;
+  /** Why the user is here again, e.g. their session expired. */
+  sessionNotice?: string;
 }
 
 const TITLES: Record<AuthMode, string> = {
@@ -42,7 +44,7 @@ const FEATURES = [
   { Icon: FolderZipRoundedIcon, text: 'Download whole folders as a ZIP' }
 ];
 
-export function AuthForm({ onAuthenticated }: AuthFormProps): React.ReactElement {
+export function AuthForm({ onAuthenticated, sessionNotice = '' }: AuthFormProps): React.ReactElement {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -169,6 +171,11 @@ export function AuthForm({ onAuthenticated }: AuthFormProps): React.ReactElement
           </Typography>
 
           <Stack spacing={2.5}>
+            {sessionNotice && !notice && authMode === 'login' && (
+              <Alert severity="info" role="status">
+                {sessionNotice}
+              </Alert>
+            )}
             {notice && <Alert severity="success">{notice}</Alert>}
 
             {authMode === 'login' && passkeySupported() && (

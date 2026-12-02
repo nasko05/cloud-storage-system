@@ -13,7 +13,16 @@ import {
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
 import CreateNewFolderRoundedIcon from '@mui/icons-material/CreateNewFolderRounded';
-import { logout, getToken, getEmail, registerPasskey, passkeySupported } from './auth';
+import {
+  expireSession,
+  getEmail,
+  getStoredSession,
+  logout,
+  passkeySupported,
+  registerPasskey,
+  SESSION_EXPIRED_EVENT,
+  tokenExpiry
+} from './auth';
 import { config } from './config';
 import { createFolder, agentStatus } from './api';
 import { Assistant } from './components/Assistant';
@@ -137,8 +146,12 @@ function App(): React.JSX.Element {
   const confirm = useConfirm();
 
   // --- Auth ---
-  const [token, setToken] = useState<string | null>(null);
+  // Read synchronously: an expired token is dropped here, so the app opens on
+  // the sign-in page rather than a session whose first request fails.
+  const [token, setToken] = useState<string | null>(() => getStoredSession());
   const [email, setEmail] = useState<string | null>(() => getEmail());
+  /** Shown on the sign-in page after the session ended on its own. */
+  const [sessionNotice, setSessionNotice] = useState('');
 
   // --- AI assistant (server is the source of truth for availability) ---
   const [assistantConfigured, setAssistantConfigured] = useState(false);
@@ -246,12 +259,6 @@ function App(): React.JSX.Element {
   // =========================================================================
 
   useEffect(() => {
-    void getToken().then((existing) => {
-      if (existing) setToken(existing);
-    });
-  }, []);
-
-  useEffect(() => {
     if (!token) return;
     void loadFiles();
   }, [token, currentPath]);
@@ -331,12 +338,13 @@ function App(): React.JSX.Element {
   // =========================================================================
 
   const handleAuthenticated = (authToken: string): void => {
+    setSessionNotice('');
     setToken(authToken);
     setEmail(getEmail());
   };
 
-  const handleLogout = (): void => {
-    logout();
+  /** Drop everything that belonged to the signed-in session. */
+  const resetSession = useCallback((): void => {
     setToken(null);
     setEmail(null);
     setFiles([]);
@@ -346,7 +354,38 @@ function App(): React.JSX.Element {
     setExpandedFolders(new Set(['']));
     setCurrentPath('');
     setDriveTab('my-drive');
+    setError('');
+    setPreviewFile(null);
+    setShareTarget(null);
+    setAssistantOpen(false);
+  }, []);
+
+  const handleLogout = (): void => {
+    logout();
+    setSessionNotice('');
+    resetSession();
   };
+
+  // The server rejected the token (401) or it reached its expiry time: go back
+  // to the sign-in page instead of leaving a dead session on screen.
+  useEffect(() => {
+    if (!token) return;
+    const onExpired = (): void => {
+      setSessionNotice('Your session expired. Please sign in again.');
+      resetSession();
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+
+    const exp = tokenExpiry(token);
+    // setTimeout overflows above 2^31-1 ms (~24.8 days); re-check on wake then.
+    const delay = exp === null ? 0 : Math.min(exp * 1000 - Date.now() - 30_000, 2 ** 31 - 1);
+    const timer = window.setTimeout(expireSession, Math.max(0, delay));
+
+    return (): void => {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+      window.clearTimeout(timer);
+    };
+  }, [token, resetSession]);
 
   const handleAddPasskey = async (): Promise<void> => {
     if (!token) return;
@@ -558,7 +597,7 @@ function App(): React.JSX.Element {
   // =========================================================================
 
   if (!token) {
-    return <AuthForm onAuthenticated={handleAuthenticated} />;
+    return <AuthForm onAuthenticated={handleAuthenticated} sessionNotice={sessionNotice} />;
   }
 
   const sidebar = (
