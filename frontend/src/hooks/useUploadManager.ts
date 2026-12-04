@@ -113,6 +113,25 @@ function dirname(relativePath: string): string {
   return segments.join('/');
 }
 
+/**
+ * Folder creates of one upload batch, by drive path. The batch's parallel
+ * workers share them, so each folder is created once even when several of its
+ * files start uploading at the same time.
+ */
+type FolderCreates = Map<string, Promise<void>>;
+
+/** Create `name` under `parent`; a folder that is already there counts as created. */
+async function createFolderIfMissing(name: string, parent: string): Promise<void> {
+  try {
+    await createFolder(name, parent === '/' ? undefined : parent);
+  } catch (err) {
+    const message = err instanceof Error ? err.message.toLowerCase() : '';
+    if (!message.includes('already exists')) {
+      throw err;
+    }
+  }
+}
+
 function isExternalFileDrag(event: DragEvent): boolean {
   const types = event.dataTransfer?.types;
   if (!types) return false;
@@ -257,28 +276,27 @@ export function useUploadManager({
   );
 
   const ensureFolderPathExists = useCallback(
-    async (targetPath: string, folderCache: Set<string>, signal: AbortSignal): Promise<void> => {
-      const normalizedTarget = normalizePath(targetPath);
-      if (normalizedTarget === '/' || folderCache.has(normalizedTarget)) return;
-
-      const segments = normalizedTarget.split('/').filter(Boolean);
+    async (targetPath: string, folderCreates: FolderCreates, signal: AbortSignal): Promise<void> => {
+      const segments = normalizePath(targetPath).split('/').filter(Boolean);
       let parent = '/';
       for (const segment of segments) {
         if (signal.aborted) {
           throw new Error('Upload canceled');
         }
         const nextPath = parent === '/' ? `/${segment}` : `${parent}/${segment}`;
-        if (!folderCache.has(nextPath)) {
-          try {
-            await createFolder(segment, parent === '/' ? undefined : parent);
-          } catch (err) {
-            const message = err instanceof Error ? err.message.toLowerCase() : '';
-            if (!message.includes('already exists')) {
-              throw err;
-            }
-          }
-          folderCache.add(nextPath);
+        let created = folderCreates.get(nextPath);
+        if (!created) {
+          // Recorded before it settles, so the other workers wait on this
+          // request instead of creating the same folder again.
+          const request = createFolderIfMissing(segment, parent);
+          folderCreates.set(nextPath, request);
+          // Forget a failed create so a later file under it can try again.
+          request.catch(() => {
+            if (folderCreates.get(nextPath) === request) folderCreates.delete(nextPath);
+          });
+          created = request;
         }
+        await created;
         parent = nextPath;
       }
     },
@@ -313,9 +331,12 @@ export function useUploadManager({
 
       const abortController = new AbortController();
       uploadAbortControllerRef.current = abortController;
-      const folderCache = new Set<string>(['/']);
-      if (basePath !== '/') {
-        folderCache.add(basePath);
+      // The destination and its ancestors already exist.
+      const folderCreates: FolderCreates = new Map();
+      let existing = '';
+      for (const segment of basePath.split('/').filter(Boolean)) {
+        existing += `/${segment}`;
+        folderCreates.set(existing, Promise.resolve());
       }
 
       let nextIndex = 0;
@@ -344,7 +365,7 @@ export function useUploadManager({
 
           try {
             if (relativeFolder) {
-              await ensureFolderPathExists(destinationPath, folderCache, abortController.signal);
+              await ensureFolderPathExists(destinationPath, folderCreates, abortController.signal);
             }
 
             await uploadFile(

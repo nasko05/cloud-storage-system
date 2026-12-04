@@ -1,3 +1,4 @@
+import pytest
 from conftest import auth_header, register_and_login, upload_file
 
 
@@ -61,3 +62,67 @@ def test_share_and_public_link_flags(client):
     target = next(i for i in items if i.get("fileId") == file_id)
     assert target["isShared"] is True
     assert target["hasPublicLink"] is True
+
+
+def test_same_name_sibling_folder_is_409_ignoring_case(client):
+    token, _, _ = register_and_login(client)
+    _create_folder(client, token, "Trip")
+    resp = client.post("/v2/folders/root/folders", json={"name": "trip"}, headers=auth_header(token))
+    assert resp.status_code == 409
+    assert "already exists" in resp.json()["error"]
+
+
+def test_database_rejects_duplicate_sibling_folders(client):
+    from sqlalchemy.exc import IntegrityError
+
+    from app.database import SessionLocal
+    from app.models import Folder
+
+    _, user_id, _ = register_and_login(client)
+    db = SessionLocal()
+    try:
+        db.add(Folder(owner_id=user_id, name="Trip", parent_folder_id="root"))
+        db.commit()
+        db.add(Folder(owner_id=user_id, name="TRIP", parent_folder_id="root"))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+        # The same name is fine under another parent.
+        db.add(Folder(owner_id=user_id, name="Trip", parent_folder_id="elsewhere"))
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_a_create_that_races_past_the_name_check_is_still_409(client, monkeypatch):
+    """Two concurrent creates both pass ``name_conflict``; the loser must get a
+    clean 409 (which uploads treat as "exists"), not a 500."""
+    from app import services
+
+    token, _, _ = register_and_login(client)
+    headers = auth_header(token)
+    _create_folder(client, token, "Trip")
+    monkeypatch.setattr(services, "name_conflict", lambda *args, **kwargs: False)
+
+    resp = client.post("/v2/folders/root/folders", json={"name": "Trip"}, headers=headers)
+    assert resp.status_code == 409
+    assert "already exists" in resp.json()["error"]
+    other = _create_folder(client, token, "Notes")
+    renamed = client.patch(f"/v2/folders/{other}", json={"newName": "trip"}, headers=headers)
+    assert renamed.status_code == 409
+
+    roots = client.get("/v2/folders/root/children", headers=headers).json()["items"]
+    assert sorted(i["name"] for i in roots if i["type"] == "folder") == ["Notes", "Trip"]
+
+
+def test_other_integrity_errors_are_not_reported_as_a_name_clash():
+    from sqlalchemy.exc import IntegrityError
+
+    from app import services
+
+    class FailingSession:
+        def flush(self):
+            raise IntegrityError("INSERT", {}, Exception("FOREIGN KEY constraint failed"))
+
+    with pytest.raises(IntegrityError):
+        services._flush_folder_or_conflict(FailingSession())

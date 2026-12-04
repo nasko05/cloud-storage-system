@@ -12,11 +12,12 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .errors import ApiError
-from .models import File, Folder, PublicLink, Share
+from .models import FOLDER_NAME_INDEX, File, Folder, PublicLink, Share
 from .utils import now_utc
 from .validation import is_valid_name, normalize_folder_id
 
@@ -200,6 +201,25 @@ def active_window(column, now: datetime):
 # caller's job — so a failure mid-batch rolls the whole plan back.
 
 
+FOLDER_EXISTS_MESSAGE = "A folder with that name already exists in destination folder"
+
+
+def _flush_folder_or_conflict(db: Session) -> None:
+    """Flush a folder create/rename; a same-named sibling is a 409.
+
+    ``name_conflict`` gives the friendly answer up front, but two concurrent
+    requests can both pass it; the unique index then rejects the second at
+    flush time, and that becomes the same 409 instead of a 500. The failed
+    flush ends the request, and ``get_db`` rolls its transaction back.
+    """
+    try:
+        db.flush()
+    except IntegrityError as error:
+        if FOLDER_NAME_INDEX not in str(error.orig):
+            raise
+        raise ApiError(409, FOLDER_EXISTS_MESSAGE) from error
+
+
 def create_folder_core(db: Session, owner_id: str, parent_folder_id: str, name: str | None) -> Folder:
     """Create a folder under ``parent_folder_id``. Mirrors the checks in
     ``routers/folders.py:create_folder``."""
@@ -209,10 +229,10 @@ def create_folder_core(db: Session, owner_id: str, parent_folder_id: str, name: 
         raise ApiError(400, "Valid folder name required")
     clean = name.strip()
     if name_conflict(db, owner_id, parent_folder_id, Folder, clean):
-        raise ApiError(409, "A folder with that name already exists in destination folder")
+        raise ApiError(409, FOLDER_EXISTS_MESSAGE)
     folder = Folder(owner_id=owner_id, name=clean, parent_folder_id=parent_folder_id)
     db.add(folder)
-    db.flush()
+    _flush_folder_or_conflict(db)
     return folder
 
 
@@ -277,14 +297,14 @@ def move_or_rename_folder_core(
     if is_descendant_folder(db, owner_id, target_parent, folder_id):
         raise ApiError(400, "Cannot move folder into its own subfolder")
     if name_conflict(db, owner_id, target_parent, Folder, target_name, exclude_id=folder_id):
-        raise ApiError(409, "A folder with that name already exists in destination folder")
+        raise ApiError(409, FOLDER_EXISTS_MESSAGE)
 
     if target_name == folder.name and target_parent == folder.parent_folder_id:
         return folder, False
 
     folder.name = target_name
     folder.parent_folder_id = target_parent
-    db.flush()
+    _flush_folder_or_conflict(db)
     return folder, True
 
 
