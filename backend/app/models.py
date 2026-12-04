@@ -20,6 +20,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
@@ -85,6 +86,19 @@ class Folder(Base):
     parent_folder_id: Mapped[str] = mapped_column(String(64), default=ROOT_FOLDER_ID, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+# Sibling folder names are unique per owner, ignoring case — the same rule as
+# ``services.name_conflict``, enforced by the database so two concurrent creates
+# can't both get through the check.
+FOLDER_NAME_INDEX = "uq_folders_owner_parent_lname"
+Index(
+    FOLDER_NAME_INDEX,
+    Folder.owner_id,
+    Folder.parent_folder_id,
+    func.lower(Folder.name),
+    unique=True,
+)
 
 
 class File(Base):
