@@ -13,5 +13,5 @@ webauthn==3.0.1
 # extraction for the read_file tool. The feature is disabled unless a key is set,
 # but these are imported at startup so they belong in the runtime image.
 httpx==0.29.0
-pypdf==6.21.4
+pypdf==7.2.0
 python-docx==1.2.0
