@@ -1,17 +1,17 @@
-fastapi==0.139.0
-uvicorn[standard]==0.50.0
-SQLAlchemy==2.0.51
-pydantic==2.13.4
-pydantic-settings==2.14.2
-email-validator==2.3.0
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+SQLAlchemy==2.1.9
+pydantic==2.14.4
+pydantic-settings==2.16.4
+email-validator==2.4.0
 PyJWT==2.15.1
-psycopg2-binary==2.9.12
-alembic==1.18.5
+psycopg2-binary==2.9.13
+alembic==1.20.1
 clamd==1.0.2
-webauthn==3.0.0
+webauthn==3.0.1
 # AI reorganization assistant: outbound calls to the model provider and text
 # extraction for the read_file tool. The feature is disabled unless a key is set,
 # but these are imported at startup so they belong in the runtime image.
-httpx==0.28.1
+httpx==0.29.0
 pypdf==6.21.4
 python-docx==1.2.0
