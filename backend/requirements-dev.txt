@@ -2,7 +2,7 @@
 pytest==9.2.0
 pytest-cov==7.1.0
 ruff==0.17.6
-mypy==1.14.0
+mypy==2.4.1
 # CBOR encoder for tests/soft_authenticator.py, the software authenticator that
 # drives real WebAuthn registration/assertion ceremonies in tests/test_webauthn.py.
 cbor2==6.3.0
