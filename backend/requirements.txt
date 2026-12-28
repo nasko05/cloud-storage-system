@@ -1,4 +1,4 @@
-fastapi==0.168.3
+fastapi==0.168.4
 uvicorn[standard]==0.58.0
 SQLAlchemy==2.1.10
 pydantic==2.14.4
@@ -8,7 +8,7 @@ PyJWT==2.15.1
 psycopg2-binary==2.9.13
 alembic==1.20.1
 clamd==1.0.2
-webauthn==3.0.1
+webauthn==3.1.0
 # AI reorganization assistant: outbound calls to the model provider and text
 # extraction for the read_file tool. The feature is disabled unless a key is set,
 # but these are imported at startup so they belong in the runtime image.
